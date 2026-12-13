@@ -9,7 +9,7 @@ pub mod wire;
 
 pub use adb::{Device as AdbDevice, MdnsService as AdbMdnsService};
 pub use crypto::{CryptoError, Opener, Sealer, SessionKeys, pair_secret};
-pub use mdns::{Advertiser, Discovered, browse};
+pub use mdns::{Advertiser, Discovered, browse, pick_by_id};
 pub use queue::{AudioQueue, FrameQueue};
 pub use reassembly::{CompleteFrame, Reassembler, ReassemblyStats};
 pub use session::{AcceptMode, Listener, Session, SessionError};

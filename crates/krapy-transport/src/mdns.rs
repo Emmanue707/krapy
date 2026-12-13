@@ -64,3 +64,33 @@ pub fn browse(timeout: Duration) -> Result<Vec<Discovered>, mdns_sd::Error> {
     }
     Ok(found)
 }
+
+pub fn pick_by_id<'a>(found: &'a [Discovered], desktop_id: &str) -> Option<&'a Discovered> {
+    found.iter().find(|e| e.id == desktop_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pick_by_id_matches() {
+        let list = [
+            Discovered {
+                id: "aa".into(),
+                host: "pc.local.".into(),
+                port: 27183,
+            },
+            Discovered {
+                id: "bb".into(),
+                host: "other.local.".into(),
+                port: 27183,
+            },
+        ];
+        assert_eq!(
+            pick_by_id(&list, "bb").map(|e| e.host.as_str()),
+            Some("other.local.")
+        );
+        assert!(pick_by_id(&list, "cc").is_none());
+    }
+}
