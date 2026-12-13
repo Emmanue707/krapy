@@ -561,6 +561,15 @@ pixel-8    _adb-tls-connect._tcp    192.168.0.12:37124\n";
     }
 
     #[test]
+    fn parse_devices_crlf() {
+        let crlf = "List of devices attached\r\nemulator-5554\tdevice product:x model:y\r\n";
+        let devs = parse_devices_list(crlf);
+        assert_eq!(devs.len(), 1);
+        assert_eq!(devs[0].serial, "emulator-5554");
+        assert_eq!(devs[0].state, "device");
+    }
+
+    #[test]
     fn wait_usb_picks_lone_device() {
         let devs = parse_devices_list(
             "List of devices attached\nemulator-5554 device product:x model:y\n",
