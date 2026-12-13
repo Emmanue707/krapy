@@ -148,8 +148,14 @@ impl AudioQueue {
         });
         self.ready.notify_one();
         while s.q.len() > 1 {
-            let oldest = s.q.front().expect("f");
-            let newest = s.q.back().expect("b");
+            let oldest = match s.q.front() {
+                Some(p) => p,
+                None => break,
+            };
+            let newest = match s.q.back() {
+                Some(p) => p,
+                None => break,
+            };
             if newest.pts_us.saturating_sub(oldest.pts_us) > MAX_AUDIO_AGE_US {
                 s.q.pop_front();
             } else {
@@ -267,5 +273,16 @@ mod tests {
         assert_eq!(ids(&q), Vec::<u32>::new());
         q.push(f(3, FLAG_KEYFRAME));
         assert_eq!(ids(&q), vec![3]);
+    }
+
+    #[test]
+    fn audio_drops_stale_by_pts() {
+        let q = AudioQueue::new();
+        q.push(1, 0, &[0; 4]);
+        q.push(2, 200_000, &[0; 4]);
+        let mut buf = [0u8; 4];
+        let p = q.pop(&mut buf);
+        assert!(p.is_some());
+        assert_eq!(p.unwrap().0, 2);
     }
 }
