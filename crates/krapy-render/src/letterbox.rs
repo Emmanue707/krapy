@@ -74,6 +74,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn zero_sized_window() {
+        let vp = letterbox_viewport(0.0, 0.0, 400.0, 800.0);
+        assert_eq!(vp.w, 0.0);
+        assert_eq!(vp.h, 0.0);
+    }
+
+    #[test]
     fn letterbox_wider_window() {
         let vp = letterbox_viewport(800.0, 600.0, 400.0, 800.0);
         assert!((vp.w - 300.0).abs() < 0.01);
