@@ -63,13 +63,37 @@
     </header>
 
     <main id="main">
-    <section class="hero" aria-labelledby="hero-heading">
+    <section class="hero" id="top" aria-labelledby="hero-heading">
+      <div class="hero-copy">
       <h1 id="hero-heading">Mirror your Android screen without the lag.</h1>
+      <p class="tagline">krapy means mirror in Jiwaka.</p>
       <p class="lead">Built for flaky Wi-Fi and phone hotspots. Rust desktop app, tiny Kotlin phone app. Scan a QR to pair. No adb or developer options unless you want the fallback.</p>
-      <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">Download</a>
-        <a class="btn" href="https://github.com/Emmanue707/krapy">GitHub</a>
       </div>
+      <div class="hero-illus" aria-hidden="true">
+        <svg viewBox="0 0 200 140" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="8" y="16" width="56" height="100" rx="8" stroke="currentColor" stroke-width="2"/>
+          <rect x="18" y="26" width="36" height="72" rx="2" fill="currentColor" opacity="0.2"/>
+          <circle cx="36" cy="108" r="3" fill="currentColor"/>
+          <path d="M72 64h20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path d="M88 64l6-6M88 64l6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path d="M100 48c24 0 44 8 44 16v24c0 8-20 16-44 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <rect x="108" y="40" width="84" height="56" rx="4" stroke="currentColor" stroke-width="2"/>
+          <rect x="116" y="48" width="68" height="40" rx="2" fill="currentColor" opacity="0.2"/>
+          <rect x="132" y="96" width="36" height="4" rx="1" fill="currentColor" opacity="0.35"/>
+        </svg>
+      </div>
+    </section>
+
+    <section id="download" aria-labelledby="download-heading">
+      <h2 id="download-heading">Download</h2>
+      <p>Android 10 or newer on the phone. Linux, Windows or macOS on the desktop.</p>
+      <div class="download-grid">
+        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">Android APK</a>
+        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">Linux x86_64</a>
+        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">Windows x86_64</a>
+        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">macOS Apple Silicon</a>
+      </div>
+      <p class="download-note">All files are on the <a href="https://github.com/Emmanue707/krapy/releases/latest">latest GitHub release</a>. Pick the APK or the archive for your OS.</p>
     </section>
 
     <section aria-labelledby="usb-heading">
