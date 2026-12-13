@@ -3,6 +3,8 @@ use std::time::Instant;
 
 pub const FLAG_KEYFRAME: u8 = 1;
 pub const FLAG_CODEC_CONFIG: u8 = 2;
+// largest reassembled frame we accept (matches tcp video chunk cap)
+const MAX_FRAGMENTS: u16 = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompleteFrame {
@@ -76,7 +78,7 @@ impl Reassembler {
         else {
             return None;
         };
-        if *count == 0 {
+        if *count == 0 || *count > MAX_FRAGMENTS {
             return None;
         }
         if *idx as usize >= *count as usize {
@@ -267,6 +269,20 @@ mod tests {
         let _ = r.ingest(&frag(1, 0, 2, FLAG_KEYFRAME, b"k"), 0);
         assert!(r.ingest(&frag(2, 0, 1, 0, b"p"), 0).is_none());
         assert!(r.keyframe_wanted());
+    }
+
+    #[test]
+    fn rejects_absurd_fragment_count() {
+        let mut r = Reassembler::new();
+        let huge = Datagram::Video {
+            frame_id: 1,
+            idx: 0,
+            count: 10_000,
+            flags: FLAG_KEYFRAME,
+            capture_us: 0,
+            data: Cow::Borrowed(b"x"),
+        };
+        assert!(r.ingest(&huge, 0).is_none());
     }
 
     #[test]
