@@ -146,10 +146,29 @@ pub fn push_text(
     b: f32,
     a: f32,
 ) {
+    push_text_clipped(out, x, y, scale, text, r, g, b, a, f32::INFINITY);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn push_text_clipped(
+    out: &mut Vec<OverlayQuad>,
+    x: f32,
+    y: f32,
+    scale: u32,
+    text: &str,
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+    max_x: f32,
+) {
     let mut cx = x;
     let ch = GLYPH_H as f32 * scale as f32;
     let cw = GLYPH_W as f32 * scale as f32;
     for chc in text.chars() {
+        if cx >= max_x {
+            break;
+        }
         if chc == '\n' {
             cx = x;
             continue;
@@ -157,9 +176,13 @@ pub fn push_text(
         let rows = glyph_rows(chc);
         for (yi, row) in rows.iter().enumerate() {
             for xi in 0..GLYPH_W {
+                let gx = cx + xi as f32 * scale as f32;
+                if gx + scale as f32 > max_x {
+                    continue;
+                }
                 if row & (1 << (GLYPH_W - 1 - xi)) != 0 {
                     out.push(OverlayQuad {
-                        x: cx + xi as f32 * scale as f32,
+                        x: gx,
                         y: y + yi as f32 * scale as f32,
                         w: scale as f32,
                         h: scale as f32,
@@ -216,67 +239,51 @@ pub fn build_menu_quads(
     );
     let mut y = layout.y + PAD * sc;
     let tx = layout.x + PAD * sc;
+    let text_right = layout.x + layout.w - PAD * sc;
     let pause_l = if settings.paused {
         "Pause  Alt+P"
     } else {
         "Resume  Alt+P"
     };
-    push_text(out, tx, y, layout.scale, pause_l, 1.0, 1.0, 1.0, 1.0);
+    let mut line = |yy: f32, t: &str, cr: f32, cg: f32, cb: f32, ca: f32| {
+        push_text_clipped(out, tx, yy, layout.scale, t, cr, cg, cb, ca, text_right);
+    };
+    line(y, pause_l, 1.0, 1.0, 1.0, 1.0);
     y += ROW_H * sc;
     let qual = format!("Quality: {}  Alt+1/2/3", preset_label(settings.preset));
-    push_text(out, tx, y, layout.scale, &qual, 1.0, 1.0, 1.0, 1.0);
+    line(y, &qual, 1.0, 1.0, 1.0, 1.0);
     y += ROW_H * sc;
     let snd = if settings.sound_pc {
         "Sound: PC  Alt+S"
     } else {
         "Sound: phone  Alt+S"
     };
-    push_text(out, tx, y, layout.scale, snd, 1.0, 1.0, 1.0, 1.0);
+    line(y, snd, 1.0, 1.0, 1.0, 1.0);
     y += ROW_H * sc;
     let wake = if settings.keep_awake {
         "Keep awake: on  Alt+K"
     } else {
         "Keep awake: off  Alt+K"
     };
-    push_text(out, tx, y, layout.scale, wake, 1.0, 1.0, 1.0, 1.0);
+    line(y, wake, 1.0, 1.0, 1.0, 1.0);
     y += ROW_H * sc;
-    let clip = if settings.clipboard {
+    let clip_l = if settings.clipboard {
         "Clipboard: on  Alt+B"
     } else {
         "Clipboard: off  Alt+B"
     };
-    push_text(out, tx, y, layout.scale, clip, 1.0, 1.0, 1.0, 1.0);
+    line(y, clip_l, 1.0, 1.0, 1.0, 1.0);
     y += ROW_H * sc;
-    push_text(
-        out,
-        tx,
-        y,
-        layout.scale,
-        "Rotate  Alt+R",
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-    );
+    line(y, "Rotate  Alt+R", 1.0, 1.0, 1.0, 1.0);
     y += ROW_H * sc;
-    push_text(
-        out,
-        tx,
-        y,
-        layout.scale,
-        "Disconnect  Alt+D",
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-    );
+    line(y, "Disconnect  Alt+D", 1.0, 1.0, 1.0, 1.0);
     y += ROW_H * sc;
     let mbps = stats.bitrate_bps as f64 / 1_000_000.0;
     let stat = format!(
         "{} fps  {} ms  {:.1} Mbps",
         stats.fps, stats.latency_ms, mbps
     );
-    push_text(out, tx, y, layout.scale, &stat, 0.75, 0.85, 1.0, 1.0);
+    line(y, &stat, 0.75, 0.85, 1.0, 1.0);
 }
 
 pub fn build_paused_tag(out: &mut Vec<OverlayQuad>, win_w: f32, win_h: f32) {
@@ -345,6 +352,24 @@ pub fn preset_shortcut(digit: u8) -> Option<Control> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_clips_to_panel_width() {
+        let mut q = Vec::new();
+        push_text_clipped(
+            &mut q,
+            0.0,
+            0.0,
+            1,
+            "abcdefghijklmnopqrstuvwxyz",
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            40.0,
+        );
+        assert!(q.iter().all(|quad| quad.x + quad.w <= 40.0));
+    }
 
     #[test]
     fn hit_test_rows() {
