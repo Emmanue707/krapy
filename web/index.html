@@ -307,6 +307,36 @@ krapy pair</code></pre>
       </div>
     </section>
 
+    <section id="faq" aria-labelledby="faq-heading">
+      <h2 id="faq-heading">FAQ</h2>
+      <ul class="faq-list">
+        <li>
+          <details>
+            <summary>Do I need adb?</summary>
+            <p class="faq-body">No for normal use. Install the APK, run <code>krapy pair</code> on the PC, scan the QR. adb is only for the USB fallback or wireless adb debugging.</p>
+          </details>
+        </li>
+        <li>
+          <details>
+            <summary>Why is there no picture?</summary>
+            <p class="faq-body">Check both devices are on the same network. Allow UDP through the firewall on the PC. On a phone hotspot, some carriers block device-to-device traffic; try a home router or USB adb instead.</p>
+          </details>
+        </li>
+        <li>
+          <details>
+            <summary>Why does touch not work on the PC?</summary>
+            <p class="faq-body">On Android 13+, sideloaded apps need restricted settings allowed before accessibility can turn on. See the steps above under remote control.</p>
+          </details>
+        </li>
+        <li>
+          <details>
+            <summary>Is it encrypted?</summary>
+            <p class="faq-body">Yes. ChaCha20-Poly1305 with keys from the QR pairing flow. See the protocol notes in the GitHub repo.</p>
+          </details>
+        </li>
+      </ul>
+    </section>
+
     </main>
 
     <footer class="site-foot">
