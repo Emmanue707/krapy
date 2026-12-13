@@ -29,7 +29,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "krapy",
-    "description": "Low-latency Android screen mirroring for flaky Wi-Fi and phone hotspots, with QR pairing.",
+    "description": "Low-latency Android screen mirroring for flaky Wi-Fi and phone hotspots. QR pairing, no adb required. krapy means mirror in Jiwaka.",
     "url": "https://krapy.waghitech.com/",
     "image": "https://krapy.waghitech.com/og.png",
     "applicationCategory": "UtilitiesApplication",
@@ -43,7 +43,7 @@
     "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
   }
   </script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -337,13 +337,30 @@ krapy pair</code></pre>
       </ul>
     </section>
 
+    <section aria-labelledby="trouble-heading">
+      <h2 id="trouble-heading">Troubleshooting</h2>
+      <ul class="fast-list">
+        <li><strong>No picture:</strong> same Wi-Fi or hotspot, firewall allows UDP, keep <code>krapy pair</code> running while you scan.</li>
+        <li><strong>No touch:</strong> enable accessibility after allowing restricted settings on Android 13+.</li>
+        <li><strong>Android 13 restricted setting:</strong> Apps &gt; krapy &gt; menu &gt; Allow restricted settings, then Accessibility &gt; krapy on.</li>
+        <li><strong>Hotspot oddities:</strong> mDNS may fail if the hotspot blocks multicast; try LAN Wi-Fi or <code>krapy connect --usb</code>.</li>
+        <li><strong>Still stuck:</strong> run <code>krapy connect -v</code> on the desktop and open an issue on GitHub with what you see.</li>
+      </ul>
+    </section>
+
     </main>
 
     <footer class="site-foot">
-      <p>krapy means mirror in Jiwaka language</p>
-      <p>Licensed under MIT or Apache-2.0, at your option.</p>
-      <p>Emmanuel Kokele · <a href="https://waghitech.com">Waghi Tech</a></p>
+      <p>krapy means mirror in Jiwaka.</p>
+      <p>Licensed under <a href="https://github.com/Emmanue707/krapy/blob/main/LICENSE-MIT">MIT</a> or <a href="https://github.com/Emmanue707/krapy/blob/main/LICENSE-APACHE">Apache-2.0</a>, at your option.</p>
+      <p>
+        <a href="https://github.com/Emmanue707/krapy">GitHub</a>
+        · <a href="https://github.com/Emmanue707/krapy/releases/latest">Releases</a>
+        · <a href="https://github.com/Emmanue707/krapy/tree/main/web">Site source</a>
+        · <a href="https://waghitech.com">Waghi Tech</a>
+      </p>
     </footer>
   </div>
+  <script src="site.js?v=1" defer></script>
 </body>
 </html>
