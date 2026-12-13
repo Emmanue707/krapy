@@ -965,4 +965,10 @@ mod tests {
         assert_eq!(dec, body);
         assert_eq!(decode_tcp_frame(&frame[..1]), Err(WireError::Truncated));
     }
+
+    #[test]
+    fn tcp_frame_body_short() {
+        let frame = [0u8, 10, 1, 2, 3];
+        assert_eq!(decode_tcp_frame(&frame), Err(WireError::Truncated));
+    }
 }
