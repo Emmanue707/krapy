@@ -150,7 +150,18 @@ impl Store {
             .find(|d| d.id == id_or_alias || d.alias.as_deref() == Some(id_or_alias))
     }
 
+    fn alias_taken(&self, id: &str, alias: &str) -> bool {
+        self.devices
+            .iter()
+            .any(|d| d.id != id && d.alias.as_deref() == Some(alias))
+    }
+
     pub fn upsert(&mut self, device: PairedDevice) -> Result<()> {
+        if let Some(ref name) = device.alias {
+            if self.alias_taken(&device.id, name) {
+                anyhow::bail!("alias already in use: {name}");
+            }
+        }
         if let Some(pos) = self.devices.iter().position(|d| d.id == device.id) {
             self.devices[pos] = device;
         } else {
@@ -180,11 +191,7 @@ impl Store {
             return Ok(false);
         };
         if let Some(ref name) = alias {
-            let taken = self
-                .devices
-                .iter()
-                .any(|d| d.id != id && d.alias.as_deref() == Some(name.as_str()));
-            if taken {
+            if self.alias_taken(&id, name) {
                 anyhow::bail!("alias already in use: {name}");
             }
         }
@@ -253,6 +260,40 @@ mod tests {
         })
         .unwrap();
         assert!(s.find("кран").is_some());
+    }
+
+    #[test]
+    fn missing_file_creates_store() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("nested/devices.json");
+        let s = Store::open(path.clone()).unwrap();
+        assert!(s.devices().is_empty());
+        assert!(path.parent().unwrap().is_dir());
+    }
+
+    #[test]
+    fn upsert_alias_collision_rejected() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let mut s = Store::open(path).unwrap();
+        s.upsert(PairedDevice {
+            id: "a".into(),
+            name: "1".into(),
+            alias: Some("home".into()),
+            secret: "ff".repeat(64),
+            last_addr: None,
+            last_seen: None,
+        })
+        .unwrap();
+        let err = s.upsert(PairedDevice {
+            id: "b".into(),
+            name: "2".into(),
+            alias: Some("home".into()),
+            secret: "gg".repeat(64),
+            last_addr: None,
+            last_seen: None,
+        });
+        assert!(err.is_err());
     }
 
     #[test]
