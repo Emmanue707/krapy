@@ -175,4 +175,10 @@ mod tests {
         let h = firewall_hint(4242);
         assert!(h.contains("4242"));
     }
+
+    #[test]
+    fn pair_waiting_hint_includes_port() {
+        let h = pair_still_waiting_hint(27183);
+        assert!(h.contains("27183"));
+    }
 }
