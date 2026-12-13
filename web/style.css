@@ -99,19 +99,58 @@ a:focus-visible {
 }
 
 .wrap {
-  width: min(42rem, 100% - 1.5rem);
+  width: min(44rem, 100% - var(--space-5));
   margin-inline: auto;
-  padding-block: 1.5rem 3rem;
+  padding-block: 0 var(--space-8);
 }
 
 .site-head {
+  position: sticky;
+  top: 0;
+  z-index: 50;
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  margin-bottom: 2rem;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+  padding: var(--space-3) 0;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid transparent;
 }
 
-.site-head img {
+.site-head.is-scrolled {
+  border-bottom-color: var(--border);
+}
+
+.site-head .brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-right: auto;
+  text-decoration: none;
+  color: inherit;
+}
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  font-size: 0.875rem;
+}
+
+.site-nav a {
+  text-decoration: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.site-nav a:hover {
+  color: var(--fg);
+}
+
+.site-head .brand img {
   width: 2rem;
   height: 2rem;
   display: block;
