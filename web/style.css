@@ -319,10 +319,16 @@ section {
 }
 
 section h2 {
-  margin: 0 0 0.75rem;
-  font-size: 1.125rem;
-  font-weight: 600;
+  margin: 0 0 var(--space-3);
+  font-size: clamp(1.125rem, 3vw, 1.35rem);
+  font-weight: 650;
   letter-spacing: -0.02em;
+}
+
+section > p:first-of-type {
+  margin-top: 0;
+  color: var(--muted);
+  max-width: 40em;
 }
 
 ol.steps {
