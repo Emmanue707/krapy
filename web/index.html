@@ -96,6 +96,28 @@
       <p class="download-note">All files are on the <a href="https://github.com/Emmanue707/krapy/releases/latest">latest GitHub release</a>. Pick the APK or the archive for your OS.</p>
     </section>
 
+    <section id="features" aria-labelledby="features-heading">
+      <h2 id="features-heading">Why use krapy</h2>
+      <div class="feature-grid">
+        <article class="feature-card">
+          <h3>Low delay on bad Wi-Fi</h3>
+          <p>Small UDP packets, drop late frames, recover with a fresh keyframe. Bitrate steps down fast and climbs back slowly.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Simple pairing</h3>
+          <p>Run <code>krapy pair</code> on the PC, scan the QR on the phone. ChaCha20-Poly1305 keys come from that one-time code.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Survives IP changes</h3>
+          <p>If the phone hops to a new address on a hotspot, mDNS finds the desktop again without you redoing setup.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Small phone app</h3>
+          <p>About 190 KB APK. Hardware H.264 encode with Wi-Fi power saving held off while mirroring.</p>
+        </article>
+      </div>
+    </section>
+
     <section aria-labelledby="usb-heading">
       <h2 id="usb-heading">Connect with USB (adb)</h2>
       <p>No sudo needed to run krapy on the desktop.</p>
