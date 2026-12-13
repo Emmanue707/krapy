@@ -179,6 +179,15 @@ impl Store {
         let Some(id) = id else {
             return Ok(false);
         };
+        if let Some(ref name) = alias {
+            let taken = self
+                .devices
+                .iter()
+                .any(|d| d.id != id && d.alias.as_deref() == Some(name.as_str()));
+            if taken {
+                anyhow::bail!("alias already in use: {name}");
+            }
+        }
         if let Some(d) = self.devices.iter_mut().find(|d| d.id == id) {
             d.alias = alias;
             self.save()?;
@@ -219,6 +228,57 @@ mod tests {
         s.upsert(dev.clone()).unwrap();
         let s2 = Store::open(path).unwrap();
         assert_eq!(s2.find("abcd1234"), Some(&dev));
+    }
+
+    #[test]
+    fn corrupt_store_fails() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        fs::write(&path, "{not json").unwrap();
+        assert!(Store::open(path).is_err());
+    }
+
+    #[test]
+    fn unicode_alias_roundtrip() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let mut s = Store::open(path.clone()).unwrap();
+        s.upsert(PairedDevice {
+            id: "id1".into(),
+            name: "n".into(),
+            alias: Some("кран".into()),
+            secret: "cc".repeat(64),
+            last_addr: None,
+            last_seen: None,
+        })
+        .unwrap();
+        assert!(s.find("кран").is_some());
+    }
+
+    #[test]
+    fn alias_collision_rejected() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let mut s = Store::open(path).unwrap();
+        s.upsert(PairedDevice {
+            id: "a".into(),
+            name: "1".into(),
+            alias: Some("office".into()),
+            secret: "dd".repeat(64),
+            last_addr: None,
+            last_seen: None,
+        })
+        .unwrap();
+        s.upsert(PairedDevice {
+            id: "b".into(),
+            name: "2".into(),
+            alias: None,
+            secret: "ee".repeat(64),
+            last_addr: None,
+            last_seen: None,
+        })
+        .unwrap();
+        assert!(s.set_alias("b", Some("office".into())).is_err());
     }
 
     #[test]
