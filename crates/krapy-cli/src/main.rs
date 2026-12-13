@@ -209,6 +209,10 @@ fn stream_opts(args: &StreamArgs, verbose: bool) -> MirrorOpts {
     }
 }
 
+fn validate_stream(stream: &StreamArgs) -> anyhow::Result<()> {
+    stream_opts(stream, false).validate()
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     init_tracing(cli.verbose);
@@ -220,6 +224,7 @@ fn main() -> Result<()> {
     match cli.cmd {
         Command::List => cmd::list::run(),
         Command::Pair { stream, name, adb } => {
+            validate_stream(&stream)?;
             cmd::pair::run(stream.port, &name, stream_opts(&stream, verbose), adb)
         }
         Command::Connect {
@@ -228,6 +233,7 @@ fn main() -> Result<()> {
             usb,
             serial,
         } => {
+            validate_stream(&stream)?;
             let opts = stream_opts(&stream, verbose);
             if usb {
                 cmd::connect::run_usb(device, serial, stream.port, opts)
@@ -243,6 +249,7 @@ fn main() -> Result<()> {
             cmd,
         } => match cmd {
             None | Some(AdbCommand::Usb) => {
+                validate_stream(&stream)?;
                 cmd::adb::usb(device, serial, stream.port, stream_opts(&stream, verbose))
             }
             Some(AdbCommand::Pair { host_port, code }) => cmd::adb::pair(&host_port, &code),
