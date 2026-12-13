@@ -162,25 +162,79 @@ a:focus-visible {
   letter-spacing: -0.02em;
 }
 
+.hero {
+  display: grid;
+  gap: var(--space-6);
+}
+
+@media (min-width: 52rem) {
+  .hero {
+    grid-template-columns: 1fr min(14rem, 34vw);
+    align-items: center;
+  }
+}
+
 .hero h1 {
-  margin: 0 0 0.75rem;
-  font-size: clamp(1.6rem, 6vw, 2.4rem);
+  margin: 0 0 var(--space-3);
+  font-size: clamp(1.65rem, 6vw, 2.5rem);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.03em;
 }
 
+.hero-illus {
+  width: 100%;
+  max-width: 14rem;
+  margin-inline: auto;
+  color: var(--accent);
+}
+
+.hero-illus svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .lead {
-  margin: 0 0 1.5rem;
+  margin: 0 0 var(--space-4);
   max-width: 36em;
-  line-height: 1.5;
-  opacity: 0.85;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.tagline {
+  margin: 0 0 var(--space-4);
+  font-size: 0.9375rem;
+  color: var(--muted);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
+  gap: var(--space-3);
+}
+
+.download-grid {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+@media (min-width: 24rem) {
+  .download-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.download-grid .btn {
+  text-align: center;
+  width: 100%;
+}
+
+.download-note {
+  margin: var(--space-3) 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
 }
 
 .btn {
