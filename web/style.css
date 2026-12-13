@@ -49,6 +49,7 @@ html {
 }
 
 body {
+  position: relative;
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
   line-height: 1.55;
@@ -257,6 +258,10 @@ a:focus-visible {
 
 .btn-primary:hover {
   background: var(--accent-hover);
+}
+
+.btn-primary:focus-visible {
+  outline-color: var(--focus);
 }
 
 .btn:hover {
@@ -526,6 +531,15 @@ th {
 
 .site-foot p {
   margin: 0.35rem 0;
+}
+
+.site-foot a {
+  font-weight: 500;
+}
+
+.fast-list strong {
+  color: var(--fg);
+  font-weight: 600;
 }
 
 pre {
