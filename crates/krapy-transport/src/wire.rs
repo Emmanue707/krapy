@@ -679,8 +679,13 @@ pub fn decode_datagram_body(buf: &[u8]) -> Result<Datagram<'_>, WireError> {
             if buf.len() < 1 + 12 {
                 return Err(WireError::Truncated);
             }
-            let phone_us = if buf.len() > 20 {
-                Some(u64::from_be_bytes(buf[13..21].try_into().expect("len")))
+            if buf.len() != 13 && buf.len() != 21 {
+                return Err(WireError::BadLength);
+            }
+            let phone_us = if buf.len() == 21 {
+                Some(u64::from_be_bytes(
+                    buf[13..21].try_into().map_err(|_| WireError::Truncated)?,
+                ))
             } else {
                 None
             };
@@ -933,6 +938,18 @@ mod tests {
         let enc = encode_datagram_body(&k).expect("enc");
         assert_eq!(decode_datagram_body(&enc).expect("d"), k);
         assert_eq!(decode_datagram_body(&[DG_VIDEO]), Err(WireError::Truncated));
+    }
+
+    #[test]
+    fn malformed_controls_and_datagrams() {
+        assert_eq!(decode_control(&[0xff]), Err(WireError::UnknownType));
+        assert_eq!(decode_control(&[0x21]), Err(WireError::Truncated));
+        assert_eq!(decode_datagram_body(&[0x03]), Err(WireError::Truncated));
+        assert_eq!(decode_datagram_body(&[DG_PONG, 0; 14]), Err(WireError::BadLength));
+        assert_eq!(
+            decode_datagram_body(&[DG_KEEPALIVE, 0]),
+            Err(WireError::BadLength)
+        );
     }
 
     #[test]
