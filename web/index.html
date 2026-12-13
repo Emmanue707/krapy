@@ -269,6 +269,44 @@ krapy pair</code></pre>
       <p>If <code>krapy</code> is not found, open a new terminal or add <code>~/.local/bin</code> to your <code>PATH</code>.</p>
     </section>
 
+    <section aria-labelledby="compare-heading">
+      <h2 id="compare-heading">krapy vs scrcpy</h2>
+      <p>Both are free and open source. scrcpy is mature and widely used. krapy is younger and tuned for Wi-Fi that drops packets.</p>
+      <div class="table-scroll">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th scope="col">Topic</th>
+              <th scope="col">krapy</th>
+              <th scope="col">scrcpy</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Pairing</th>
+              <td>QR scan, optional adb USB fallback</td>
+              <td>USB adb or wireless adb</td>
+            </tr>
+            <tr>
+              <th scope="row">Transport</th>
+              <td>UDP video, adaptive bitrate, late frames dropped</td>
+              <td>Tcp via adb, very solid on USB</td>
+            </tr>
+            <tr>
+              <th scope="row">Reconnect</th>
+              <td>mDNS when the phone IP changes</td>
+              <td>You reconnect adb yourself</td>
+            </tr>
+            <tr>
+              <th scope="row">Maturity</th>
+              <td>v0.1, early testing</td>
+              <td>Battle tested for years</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     </main>
 
     <footer class="site-foot">
