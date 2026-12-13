@@ -163,7 +163,9 @@ impl Opener {
         let counter_bytes = counter_arr;
         let ct_len = wire.len() - 8 - 16;
         let mut buf = wire[8..8 + ct_len].to_vec();
-        let tag: [u8; 16] = wire[8 + ct_len..].try_into().expect("tag");
+        let tag: [u8; 16] = wire[8 + ct_len..]
+            .try_into()
+            .map_err(|_| CryptoError::Tamper)?;
         self.cipher
             .decrypt_in_place_detached(
                 &Self::nonce(counter).into(),
@@ -179,12 +181,14 @@ impl Opener {
         if wire.len() < 9 + 16 {
             return Err(CryptoError::Tamper);
         }
-        let counter = u64::from_be_bytes(wire[1..9].try_into().expect("len"));
+        let counter = u64::from_be_bytes(wire[1..9].try_into().map_err(|_| CryptoError::Tamper)?);
         self.check_replay(counter)?;
-        let aad: [u8; 9] = wire[0..9].try_into().expect("len");
+        let aad: [u8; 9] = wire[0..9].try_into().map_err(|_| CryptoError::Tamper)?;
         let ct_len = wire.len() - 9 - 16;
         let mut buf = wire[9..9 + ct_len].to_vec();
-        let tag: [u8; 16] = wire[9 + ct_len..].try_into().expect("tag");
+        let tag: [u8; 16] = wire[9 + ct_len..]
+            .try_into()
+            .map_err(|_| CryptoError::Tamper)?;
         self.cipher
             .decrypt_in_place_detached(&Self::nonce(counter).into(), &aad, &mut buf, &tag.into())
             .map_err(|_| CryptoError::Tamper)?;
@@ -269,6 +273,14 @@ mod tests {
         let wire = seal.seal_tcp(b"a");
         let _ = open.open_tcp(&wire).expect("first");
         assert_eq!(open.open_tcp(&wire), Err(CryptoError::Replay));
+    }
+
+    #[test]
+    fn truncated_wire_rejected() {
+        let key = [4u8; 32];
+        let mut open = Opener::new(&key);
+        assert_eq!(open.open_tcp(&[0u8; 10]), Err(CryptoError::Tamper));
+        assert_eq!(open.open_udp(&[0u8; 20]), Err(CryptoError::Tamper));
     }
 
     #[test]
