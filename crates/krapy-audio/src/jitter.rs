@@ -469,4 +469,13 @@ mod tests {
         let samples = 240 * 2;
         assert_eq!(samples * 2, 960);
     }
+
+    #[test]
+    fn zero_channels_is_noop() {
+        let mut j = Jitter::new();
+        fill_target(&mut j, 48_000);
+        let mut out = vec![1.0f32; 8];
+        j.render_f32(&mut out, 0, 48_000);
+        assert!(out.iter().all(|s| *s == 1.0));
+    }
 }
