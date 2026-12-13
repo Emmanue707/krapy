@@ -10,6 +10,7 @@ use krapy_audio::AudioOutput;
 use krapy_core::adaptive::Adaptive;
 use krapy_core::device::{PairedDevice, Store};
 use krapy_core::preset::{Preset, Quality};
+use krapy_core::stream::{bitrate_from_mbps, check_fps, check_max_size};
 use krapy_decode::{Decoder, open};
 use krapy_render::{FrameSource, MenuStats, PhoneSettings};
 use krapy_transport::{AcceptMode, Control, FrameQueue, Listener, Session, SessionError};
@@ -37,13 +38,26 @@ pub struct MirrorOpts {
 }
 
 impl MirrorOpts {
+    pub fn validate(&self) -> Result<()> {
+        if let Some(mbps) = self.bitrate {
+            bitrate_from_mbps(mbps).map_err(|e| anyhow::anyhow!(e))?;
+        }
+        if let Some(f) = self.fps {
+            check_fps(f).map_err(|e| anyhow::anyhow!(e))?;
+        }
+        if let Some(m) = self.max_size {
+            check_max_size(m).map_err(|e| anyhow::anyhow!(e))?;
+        }
+        Ok(())
+    }
+
     pub fn ceiling(&self) -> Quality {
         let mut q = self.preset.quality();
         if let Some(m) = self.max_size {
             q.max_size = m;
         }
         if let Some(b) = self.bitrate {
-            q.bitrate = b;
+            q.bitrate = bitrate_from_mbps(b).expect("call validate() first");
         }
         if let Some(f) = self.fps {
             q.fps = f;
@@ -111,6 +125,48 @@ impl Counters {
             net_us: AtomicU64::new(0),
             pipe_decode_us: AtomicU64::new(0),
         }
+    }
+}
+
+#[cfg(test)]
+mod validate_tests {
+    use super::*;
+    use krapy_core::Preset;
+
+    fn base() -> MirrorOpts {
+        MirrorOpts {
+            preset: Preset::Balanced,
+            decoder: None,
+            max_size: None,
+            bitrate: None,
+            fps: None,
+            stats: false,
+            no_window: false,
+            verbose: false,
+            no_audio: false,
+            show_touches: false,
+        }
+    }
+
+    #[test]
+    fn rejects_bad_stream_flags() {
+        let mut o = base();
+        o.bitrate = Some(0);
+        assert!(o.validate().is_err());
+        o.bitrate = Some(8);
+        o.fps = Some(0);
+        assert!(o.validate().is_err());
+        o.fps = Some(60);
+        o.max_size = Some(100);
+        assert!(o.validate().is_err());
+    }
+
+    #[test]
+    fn ceiling_uses_mbps() {
+        let mut o = base();
+        o.bitrate = Some(8);
+        o.validate().unwrap();
+        assert_eq!(o.ceiling().bitrate, 8_000_000);
     }
 }
 
