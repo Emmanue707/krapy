@@ -353,10 +353,121 @@ ol.steps code {
 
 .table-scroll {
   overflow-x: auto;
-  margin-top: 0.5rem;
+  -webkit-overflow-scrolling: touch;
+  margin-top: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.table-scroll table {
+  min-width: 18rem;
+}
+
+@media (max-width: 22rem) {
+  th,
+  td {
+    padding: var(--space-3) var(--space-2);
+    font-size: 0.8125rem;
+  }
+}
+
+kbd {
+  display: inline-block;
+  padding: 0.12em 0.45em;
+  font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, monospace;
+  font-size: 0.85em;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--fg);
+}
+
+.code-wrap {
+  position: relative;
+  margin-top: var(--space-3);
+}
+
+.code-wrap pre {
+  margin: 0;
+}
+
+.copy-btn {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  font-size: 0.75rem;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.copy-btn:hover {
+  color: var(--fg);
+  border-color: var(--muted);
+}
+
+.copy-btn.is-copied {
+  color: var(--accent);
+}
+
+.faq-list {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.faq-list details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  margin-bottom: var(--space-3);
+}
+
+.faq-list details:last-child {
+  margin-bottom: 0;
+}
+
+.faq-list summary {
+  padding: var(--space-3) var(--space-4);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.faq-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-list summary::after {
+  content: "+";
+  float: right;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.faq-list details[open] summary::after {
+  content: "\2212";
+}
+
+.faq-body {
+  padding: 0 var(--space-4) var(--space-4);
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.compare-table th[scope="row"] {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.9rem;
+  color: var(--fg);
 }
 
 table {
