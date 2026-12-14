@@ -176,6 +176,7 @@ class MirrorService : Service(), LinkCallbacks {
             }
             peer = linkPeer
             activePeerName = p.name
+            activePeerId = p.id
             transportLabel = if (isLoopbackHost(linkPeer.host)) "USB" else "Wi‑Fi"
             paused = false
             SessionState.mirroring = true
@@ -438,7 +439,10 @@ class MirrorService : Service(), LinkCallbacks {
         if (Build.VERSION.SDK_INT >= 34) {
             val cb = object : MediaProjection.Callback() {
                 override fun onStop() {
-                    mainHandler.post { stopSession("screen capture stopped") }
+                    mainHandler.post {
+                        problem(UserMessages.capturePermissionRevoked())
+                        stopSession("screen capture stopped")
+                    }
                 }
             }
             projectionCallback = cb
@@ -607,6 +611,7 @@ class MirrorService : Service(), LinkCallbacks {
         running.set(false)
         connecting.set(false)
         activePeerName = null
+        activePeerId = null
         SessionState.mirroring = false
         SessionState.snap = SessionState.Snap()
         SessionState.audioOnPc = false
@@ -956,7 +961,7 @@ class MirrorService : Service(), LinkCallbacks {
                 )
                 setTextViewText(R.id.notif_btn_pause, NotifFormat.pauseActionLabel(paused))
                 setTextViewText(R.id.notif_btn_sound, NotifFormat.soundActionLabel(audioOnPc))
-                setTextViewText(R.id.notif_btn_disconnect, "Disconnect")
+                setTextViewText(R.id.notif_btn_disconnect, NotifFormat.disconnectActionLabel())
                 setOnClickPendingIntent(R.id.notif_btn_pause, pausePi)
                 setOnClickPendingIntent(R.id.notif_btn_sound, soundPi)
                 setOnClickPendingIntent(R.id.notif_btn_disconnect, stopPi)
@@ -987,7 +992,7 @@ class MirrorService : Service(), LinkCallbacks {
                 .addAction(
                     Notification.Action.Builder(
                         null,
-                        "Disconnect",
+                        NotifFormat.disconnectActionLabel(),
                         stopPi,
                     ).build(),
                 )
@@ -1005,6 +1010,9 @@ class MirrorService : Service(), LinkCallbacks {
 
         @Volatile
         var activePeerName: String? = null
+
+        @Volatile
+        var activePeerId: String? = null
 
         @Volatile
         var lastProblem: String? = null
