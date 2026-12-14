@@ -65,6 +65,17 @@ class PairingTest {
     }
 
     @Test
+    fun validateConnectLink() {
+        val id = "0123456789abcdef"
+        Pairing.validateAny("krapy://connect?id=$id&h=127.0.0.1&p=27183")
+    }
+
+    @Test(expected = PairingException::class)
+    fun validateRejectsGarbage() {
+        Pairing.validateAny("https://example.com")
+    }
+
+    @Test
     fun parseIgnoresTrailingNewline() {
         val k = b64Url(ByteArray(32))
         val id = "0123456789abcdef"
