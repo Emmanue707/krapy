@@ -66,12 +66,14 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             )
         }
         status = TextView(this).apply {
-            text = "point at the QR from krapy pair"
+            text = getString(R.string.scan_point_at)
             textSize = 14f
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(dp(16), dp(10), dp(16), dp(10))
         }
-        val pasteBtn = secondaryButton("paste link instead") { showPasteDialog() }
+        val pasteBtn = secondaryButton(getString(R.string.scan_paste)) { showPasteDialog() }.apply {
+            contentDescription = getString(R.string.scan_paste)
+        }
         val strip = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply { setColor(0x99000000.toInt()) }
@@ -102,8 +104,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         decHandler = Handler(decThread!!.looper)
         mainHandler.postDelayed({
             if (!done) {
-                status.text =
-                    "still looking: hold the phone 20-30 cm away, fill the frame with the QR"
+                status.text = getString(R.string.scan_still_looking)
             }
         }, 15_000L)
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -123,7 +124,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             texture.surfaceTextureListener = this
             if (texture.isAvailable) onSurfaceTextureAvailable(texture.surfaceTexture!!, texture.width, texture.height)
         } else {
-            Toast.makeText(this, "Camera permission is required to scan pairing QR codes", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.scan_camera_denied), Toast.LENGTH_LONG).show()
             finish()
         }
     }
@@ -163,7 +164,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             }
         }
         AlertDialog.Builder(this)
-            .setTitle("Paste pairing link")
+            .setTitle(getString(R.string.scan_paste_title))
             .setView(input)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val text = input.text.toString().trim()
@@ -263,7 +264,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
                 }
             }, camHandler)
         } catch (_: SecurityException) {
-            Toast.makeText(this, "Camera permission is required to scan pairing QR codes", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.scan_camera_denied), Toast.LENGTH_LONG).show()
             finish()
         }
     }
@@ -276,7 +277,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         val text = decode(lum, w, h) ?: return
         if (!text.startsWith("krapy://pair")) {
             runOnUiThread {
-                if (!done) status.text = "not a krapy QR"
+                if (!done) status.text = getString(R.string.scan_not_krapy)
             }
             return
         }
@@ -364,7 +365,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         Button(this).apply {
             text = label
             isAllCaps = false
-            minHeight = dp(44)
+            minHeight = dp(48)
             setTextColor(accentColor())
             background = GradientDrawable().apply {
                 setStroke(dp(1), Color.WHITE)
