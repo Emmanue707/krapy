@@ -63,4 +63,12 @@ class PairingTest {
     fun parseConnectBadPort() {
         Pairing.parseConnect("krapy://connect?id=0123456789abcdef&h=127.0.0.1&p=0")
     }
+
+    @Test
+    fun parseIgnoresTrailingNewline() {
+        val k = b64Url(ByteArray(32))
+        val id = "0123456789abcdef"
+        val uri = "krapy://pair?v=1&h=192.168.0.4&p=27183&k=$k&id=$id&n=desk\n"
+        assertEquals("desk", Pairing.parse(uri).desktopName)
+    }
 }

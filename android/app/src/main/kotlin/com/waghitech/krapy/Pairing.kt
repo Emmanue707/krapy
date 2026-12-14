@@ -25,7 +25,7 @@ object Pairing {
     private val idHex = Regex("^[0-9a-fA-F]{16}$")
 
     fun parse(uriString: String): PairingData {
-        val trimmed = uriString.trim()
+        val trimmed = uriString.trim().lineSequence().first().trim()
         if (trimmed.isEmpty()) throw PairingException("empty uri")
         val uri = try {
             URI(trimmed)
@@ -65,7 +65,7 @@ object Pairing {
     }
 
     fun parseConnect(uriString: String): ConnectData {
-        val trimmed = uriString.trim()
+        val trimmed = uriString.trim().lineSequence().first().trim()
         if (trimmed.isEmpty()) throw PairingException("empty uri")
         val uri = try {
             URI(trimmed)
