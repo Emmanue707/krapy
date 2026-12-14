@@ -24,6 +24,15 @@ data class ConnectData(
 object Pairing {
     private val idHex = Regex("^[0-9a-fA-F]{16}$")
 
+    fun validateAny(uriString: String) {
+        val trimmed = uriString.trim().lineSequence().first().trim()
+        when {
+            trimmed.startsWith("krapy://connect") -> parseConnect(trimmed)
+            trimmed.startsWith("krapy://pair") -> parse(trimmed)
+            else -> throw PairingException("scheme must be krapy")
+        }
+    }
+
     fun parse(uriString: String): PairingData {
         val trimmed = uriString.trim().lineSequence().first().trim()
         if (trimmed.isEmpty()) throw PairingException("empty uri")

@@ -177,8 +177,15 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private fun deliverUri(text: String) {
         if (done) return
+        val trimmed = text.trim().lineSequence().first().trim()
+        try {
+            Pairing.validateAny(trimmed)
+        } catch (e: PairingException) {
+            Toast.makeText(this, UserMessages.pairingError(e.message ?: "invalid link"), Toast.LENGTH_LONG).show()
+            return
+        }
         done = true
-        setResult(RESULT_OK, Intent().putExtra("uri", text))
+        setResult(RESULT_OK, Intent().putExtra("uri", trimmed))
         finish()
     }
 
