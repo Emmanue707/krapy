@@ -30,15 +30,20 @@ class PeerAdapter(
         val peer = rows[position]
         (row.getChildAt(0) as TextView).text = peer.name
         (row.getChildAt(1) as TextView).text = "${peer.host}:${peer.port}"
+        row.contentDescription =
+            context.getString(R.string.cd_peer_row, peer.name)
+        row.isClickable = true
         return row
     }
 
     private fun newRow(): LinearLayout {
-        val pad = (12 * context.resources.displayMetrics.density).toInt()
+        val dm = context.resources.displayMetrics
+        val pad = (12 * dm.density).toInt()
+        val minTouch = (48 * dm.density).toInt()
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = pad * 4
+            minimumHeight = minTouch
             setPadding(pad, pad / 2, pad, pad / 2)
             addView(TextView(context).apply {
                 textSize = 16f

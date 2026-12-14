@@ -25,6 +25,7 @@ class PeerAdapterTest {
         val row = adapter.getView(0, null, list) as LinearLayout
         assertEquals("wcp", (row.getChildAt(0) as TextView).text.toString())
         assertEquals("192.168.100.234:27183", (row.getChildAt(1) as TextView).text.toString())
+        assertEquals("mirror to wcp", row.contentDescription)
     }
 
     @Test
