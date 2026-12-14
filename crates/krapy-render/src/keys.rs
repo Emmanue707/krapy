@@ -17,6 +17,11 @@ pub enum UiAction {
     ToggleMenu,
     Setting(Control),
     LocalRotate,
+    ToggleStats,
+    ToggleHelp,
+    ToggleFullscreen,
+    ToggleAlwaysOnTop,
+    Screenshot,
 }
 
 pub fn named_key_action(key: &Key) -> Option<u8> {
@@ -39,6 +44,9 @@ pub fn pc_shortcut(event: &KeyEvent, mods: ModifiersState) -> Option<UiAction> {
     }
     if matches!(event.logical_key, Key::Named(NamedKey::F1)) {
         return Some(UiAction::ToggleMenu);
+    }
+    if matches!(event.logical_key, Key::Named(NamedKey::F11)) {
+        return Some(UiAction::ToggleFullscreen);
     }
     None
 }
@@ -87,6 +95,11 @@ pub(crate) fn alt_combo(key: &Key) -> Option<UiAction> {
             key: SET_KEY_DISCONNECT,
             value: 0,
         }),
+        'i' => UiAction::ToggleStats,
+        'h' => UiAction::ToggleHelp,
+        'o' => UiAction::Screenshot,
+        'f' => UiAction::ToggleFullscreen,
+        't' => UiAction::ToggleAlwaysOnTop,
         _ => return None,
     })
 }
