@@ -3,9 +3,13 @@ use crate::keys::{self, KEY_BACK, KEY_HOME, UiAction};
 use crate::letterbox::{display_scale, effective_video, letterbox_viewport, window_to_video};
 use crate::mailbox::{FrameSource, Wake};
 use crate::overlay::{
-    OverlayQuad, PhoneSettings, build_menu_quads, build_paused_tag, hit_test, panel_layout,
-    point_in_panel, row_action,
+    OverlayQuad, PhoneSettings, build_help_hud, build_menu_quads, build_paused_tag,
+    build_reconnect_banner, build_stats_hud, hit_test, panel_layout, point_in_panel, row_action,
 };
+use crate::screenshot::save_frame_png;
+use crate::window_opts::WindowOpts;
+use krapy_core::device::Store;
+use krapy_core::window_geom::WindowGeom;
 use krapy_decode::Frame;
 use krapy_transport::Control;
 use krapy_transport::wire::SET_KEY_ROTATE;
@@ -13,11 +17,11 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalPosition, LogicalSize, Position};
 use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
-use winit::window::{Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId, WindowLevel};
 
 pub struct KrapyApp {
     source: FrameSource,
@@ -38,12 +42,26 @@ pub struct KrapyApp {
     synced_rotation: bool,
     last_move_sent: Option<Instant>,
     pending_touch: Option<(u16, u16)>,
+    window_opts: WindowOpts,
+    stats_hud: bool,
+    help_hud: bool,
+    fullscreen: bool,
+    always_on_top: bool,
+    last_redraw: Option<Instant>,
+    geom_saved: bool,
 }
 
 const MOVE_THROTTLE: Duration = Duration::from_millis(8);
 
 impl KrapyApp {
-    fn new(source: FrameSource, device_name: String, control: Sender<Control>) -> Self {
+    fn new(
+        source: FrameSource,
+        device_name: String,
+        control: Sender<Control>,
+        window_opts: WindowOpts,
+    ) -> Self {
+        let always_on_top = window_opts.always_on_top || window_opts.initial_geom.always_on_top;
+        let fullscreen = window_opts.initial_geom.fullscreen;
         Self {
             source,
             device_name,
@@ -63,6 +81,13 @@ impl KrapyApp {
             synced_rotation: false,
             last_move_sent: None,
             pending_touch: None,
+            window_opts,
+            stats_hud: false,
+            help_hud: false,
+            fullscreen,
+            always_on_top,
+            last_redraw: None,
+            geom_saved: false,
         }
     }
 
@@ -102,11 +127,18 @@ impl KrapyApp {
         self.sized = true;
     }
 
+    fn display_title(&self) -> String {
+        self.window_opts
+            .title_override
+            .clone()
+            .unwrap_or_else(|| format!("krapy - {}", self.device_name))
+    }
+
     fn refresh_title(&self) {
         let Some(w) = &self.window else {
             return;
         };
-        let base = format!("krapy - {}", self.device_name);
+        let base = self.display_title();
         let title = if self.settings.paused {
             format!("{base} - paused")
         } else {
@@ -132,9 +164,15 @@ impl KrapyApp {
         let Some((ww, wh, _, _)) = self.win_metrics() else {
             return;
         };
-        if self.menu_open {
+        if self.source.reconnecting() {
+            build_reconnect_banner(&mut self.overlay_quads, ww, wh);
+        } else if self.menu_open {
             let stats = self.source.menu_stats();
             build_menu_quads(&mut self.overlay_quads, &self.settings, &stats, ww, wh);
+        } else if self.help_hud {
+            build_help_hud(&mut self.overlay_quads, ww, wh);
+        } else if self.stats_hud {
+            build_stats_hud(&mut self.overlay_quads, &self.source.menu_stats(), ww, wh);
         } else if self.settings.paused {
             build_paused_tag(&mut self.overlay_quads, ww, wh);
         } else {
@@ -150,6 +188,12 @@ impl KrapyApp {
     }
 
     fn redraw(&mut self) {
+        if let Some(min_interval) = self.window_opts.max_fps_display()
+            && let Some(t) = self.last_redraw
+            && t.elapsed() < min_interval
+        {
+            return;
+        }
         if let Some(frame) = self.source.take_frame() {
             self.last_frame = Some(frame);
         }
@@ -172,6 +216,101 @@ impl KrapyApp {
                 let scale = display_scale(vp.w, vp.h, vw as f32, vh as f32);
                 let _ = gpu.draw(vp, vw, vh, rot, scale);
             }
+        }
+        self.last_redraw = Some(Instant::now());
+    }
+
+    fn apply_window_prefs(&mut self) {
+        let Some(w) = &self.window else {
+            return;
+        };
+        w.set_window_level(if self.always_on_top {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        });
+        if self.fullscreen
+            && let Some(mon) = w.current_monitor()
+        {
+            w.set_fullscreen(Some(Fullscreen::Borderless(Some(mon))));
+        }
+        let g = &self.window_opts.initial_geom;
+        if !self.fullscreen {
+            if let (Some(x), Some(y)) = (g.x, g.y) {
+                w.set_outer_position(Position::Logical(LogicalPosition::new(
+                    f64::from(x),
+                    f64::from(y),
+                )));
+            }
+            if let (Some(wi), Some(hi)) = (g.w, g.h) {
+                let _ = w.request_inner_size(LogicalSize::new(f64::from(wi), f64::from(hi)));
+                self.sized = true;
+            }
+        }
+    }
+
+    fn save_window_geom(&mut self) {
+        if self.geom_saved {
+            return;
+        }
+        let Some(id) = self.window_opts.device_id.as_deref() else {
+            return;
+        };
+        let Some(w) = &self.window else {
+            return;
+        };
+        let outer = w.outer_position().ok().map(|p| p.to_logical::<f64>(1.0));
+        let inner = w.inner_size().to_logical::<f64>(1.0);
+        let geom = WindowGeom {
+            x: outer.as_ref().map(|p| p.x.round() as i32),
+            y: outer.as_ref().map(|p| p.y.round() as i32),
+            w: Some(inner.width.round() as u32),
+            h: Some(inner.height.round() as u32),
+            fullscreen: self.fullscreen,
+            always_on_top: self.always_on_top,
+        };
+        if let Ok(mut store) = Store::open_default() {
+            let _ = store.set_window_geom(id, geom);
+        }
+        self.geom_saved = true;
+    }
+
+    fn toggle_fullscreen(&mut self) {
+        self.fullscreen = !self.fullscreen;
+        if let Some(w) = &self.window {
+            if self.fullscreen && let Some(mon) = w.current_monitor() {
+                w.set_fullscreen(Some(Fullscreen::Borderless(Some(mon))));
+            } else {
+                w.set_fullscreen(None);
+            }
+            w.request_redraw();
+        }
+        self.rebuild_overlay();
+    }
+
+    fn toggle_always_on_top(&mut self) {
+        self.always_on_top = !self.always_on_top;
+        if let Some(w) = &self.window {
+            w.set_window_level(if self.always_on_top {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        });
+        }
+    }
+
+    fn take_screenshot(&self) {
+        let Some(dir) = self.window_opts.screenshot_dir.as_deref() else {
+            eprintln!("screenshot: set --screenshot-dir or screenshot_dir in config.toml");
+            return;
+        };
+        let Some(frame) = self.last_frame.as_ref() else {
+            eprintln!("screenshot: no frame yet");
+            return;
+        };
+        match save_frame_png(dir, &self.device_name, frame) {
+            Ok(p) => println!("screenshot: {}", p.display()),
+            Err(e) => eprintln!("screenshot: {e}"),
         }
     }
 
@@ -238,14 +377,21 @@ impl ApplicationHandler<Wake> for KrapyApp {
         if self.window.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
-            .with_title(format!("krapy - {}", self.device_name))
+        let mut attrs = Window::default_attributes()
+            .with_title(self.display_title())
             .with_inner_size(LogicalSize::new(480.0, 854.0))
             .with_resizable(true);
+        if self.window_opts.borderless {
+            attrs = attrs.with_decorations(false);
+        }
+        if self.always_on_top {
+            attrs = attrs.with_window_level(WindowLevel::AlwaysOnTop);
+        }
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let gpu = Gpu::new(window.clone()).expect("gpu");
         self.window = Some(window);
         self.gpu = Some(gpu);
+        self.apply_window_prefs();
         self.pull_settings();
         self.rebuild_overlay();
         if let Some(w) = self.window.as_ref() {
@@ -277,11 +423,17 @@ impl ApplicationHandler<Wake> for KrapyApp {
                 }
             }
             Wake::Stats => {
-                if self.menu_open {
+                if self.menu_open || self.stats_hud {
                     self.rebuild_overlay();
                     if let Some(w) = self.window.as_ref() {
                         w.request_redraw();
                     }
+                }
+            }
+            Wake::Reconnecting => {
+                self.rebuild_overlay();
+                if let Some(w) = self.window.as_ref() {
+                    w.request_redraw();
                 }
             }
         }
@@ -290,7 +442,10 @@ impl ApplicationHandler<Wake> for KrapyApp {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                self.save_window_geom();
+                event_loop.exit();
+            }
             WindowEvent::Resized(size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
                     gpu.resize(size.width, size.height);
@@ -334,6 +489,25 @@ impl KrapyApp {
                     value: 0,
                 }),
                 UiAction::Setting(c) => self.apply_setting(c),
+                UiAction::ToggleStats => {
+                    self.stats_hud = !self.stats_hud;
+                    if self.stats_hud {
+                        self.help_hud = false;
+                        self.menu_open = false;
+                    }
+                    self.rebuild_overlay();
+                }
+                UiAction::ToggleHelp => {
+                    self.help_hud = !self.help_hud;
+                    if self.help_hud {
+                        self.stats_hud = false;
+                        self.menu_open = false;
+                    }
+                    self.rebuild_overlay();
+                }
+                UiAction::ToggleFullscreen => self.toggle_fullscreen(),
+                UiAction::ToggleAlwaysOnTop => self.toggle_always_on_top(),
+                UiAction::Screenshot => self.take_screenshot(),
             }
             return;
         }
@@ -422,11 +596,12 @@ pub fn run_event_loop(
     source: FrameSource,
     device_name: &str,
     control: Sender<Control>,
+    window_opts: WindowOpts,
 ) -> anyhow::Result<()> {
     let event_loop = EventLoop::<Wake>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
     source.attach_proxy(proxy);
-    let mut app = KrapyApp::new(source, device_name.to_string(), control);
+    let mut app = KrapyApp::new(source, device_name.to_string(), control, window_opts);
     event_loop.run_app(&mut app)?;
     Ok(())
 }
