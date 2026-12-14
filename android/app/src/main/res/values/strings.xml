@@ -25,5 +25,8 @@
     <string name="cd_preset_smooth">smooth quality preset</string>
     <string name="cd_preset_balanced">balanced quality preset</string>
     <string name="cd_preset_sharp">sharp quality preset</string>
+    <string name="setup_title">Before you mirror</string>
+    <string name="setup_dismiss">Hide checklist</string>
+    <string name="share_diagnostics">Share diagnostics</string>
     <string name="cd_peer_row">mirror to %1$s</string>
 </resources>
