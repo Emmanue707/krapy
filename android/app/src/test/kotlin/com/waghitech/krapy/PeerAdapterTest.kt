@@ -48,7 +48,8 @@ class PeerAdapterTest {
     fun rowShowsHistoryWhenStored() {
         val ctx = RuntimeEnvironment.getApplication()
         val p = peer("hist", "10.0.0.9")
-        PeerPrefs.recordSessionEnd(ctx, p.id, 0L, 60_000L)
+        val start = 1_767_000_000_000L
+        PeerPrefs.recordSessionEnd(ctx, p.id, start, start + 60_000L)
         val row = PeerAdapter(ctx, listOf(p), 0, 0).getView(0, null, ListView(ctx)) as LinearLayout
         assertEquals(View.VISIBLE, (row.getChildAt(2) as TextView).visibility)
         assertTrue((row.getChildAt(2) as TextView).text.toString().contains("PGT"))
