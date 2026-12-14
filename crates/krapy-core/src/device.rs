@@ -82,6 +82,12 @@ pub struct PairedDevice {
     pub last_addr: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen: Option<u64>,
+    #[serde(default, skip_serializing_if = "window_geom_empty")]
+    pub window: crate::window_geom::WindowGeom,
+}
+
+fn window_geom_empty(w: &crate::window_geom::WindowGeom) -> bool {
+    w.is_empty()
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -183,6 +189,19 @@ impl Store {
         Ok(removed)
     }
 
+    pub fn set_window_geom(
+        &mut self,
+        id: &str,
+        geom: crate::window_geom::WindowGeom,
+    ) -> Result<bool> {
+        let Some(d) = self.devices.iter_mut().find(|d| d.id == id) else {
+            return Ok(false);
+        };
+        d.window = geom;
+        self.save()?;
+        Ok(true)
+    }
+
     pub fn set_alias(&mut self, id_or_alias: &str, alias: Option<String>) -> Result<bool> {
         let id = self
             .devices
@@ -231,6 +250,7 @@ mod tests {
             secret: "aa".repeat(64),
             last_addr: Some("10.0.0.2:27183".into()),
             last_seen: Some(1),
+            window: Default::default(),
         };
         s.upsert(dev.clone()).unwrap();
         let s2 = Store::open(path).unwrap();
@@ -257,6 +277,7 @@ mod tests {
             secret: "cc".repeat(64),
             last_addr: None,
             last_seen: None,
+            window: Default::default(),
         })
         .unwrap();
         assert!(s.find("кран").is_some());
@@ -283,6 +304,7 @@ mod tests {
             secret: "ff".repeat(64),
             last_addr: None,
             last_seen: None,
+            window: Default::default(),
         })
         .unwrap();
         let err = s.upsert(PairedDevice {
@@ -292,6 +314,7 @@ mod tests {
             secret: "gg".repeat(64),
             last_addr: None,
             last_seen: None,
+            window: Default::default(),
         });
         assert!(err.is_err());
     }
@@ -308,6 +331,7 @@ mod tests {
             secret: "dd".repeat(64),
             last_addr: None,
             last_seen: None,
+            window: Default::default(),
         })
         .unwrap();
         s.upsert(PairedDevice {
@@ -317,9 +341,38 @@ mod tests {
             secret: "ee".repeat(64),
             last_addr: None,
             last_seen: None,
+            window: Default::default(),
         })
         .unwrap();
         assert!(s.set_alias("b", Some("office".into())).is_err());
+    }
+
+    #[test]
+    fn window_geom_persists() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("devices.json");
+        let mut s = Store::open(path.clone()).unwrap();
+        s.upsert(PairedDevice {
+            id: "dev".into(),
+            name: "n".into(),
+            alias: None,
+            secret: "hh".repeat(64),
+            last_addr: None,
+            last_seen: None,
+            window: Default::default(),
+        })
+        .unwrap();
+        let geom = crate::window_geom::WindowGeom {
+            x: Some(10),
+            y: Some(20),
+            w: Some(800),
+            h: Some(600),
+            fullscreen: false,
+            always_on_top: true,
+        };
+        assert!(s.set_window_geom("dev", geom).unwrap());
+        let s2 = Store::open(path).unwrap();
+        assert_eq!(s2.find("dev").unwrap().window, geom);
     }
 
     #[test]
@@ -334,6 +387,7 @@ mod tests {
             secret: "bb".repeat(64),
             last_addr: None,
             last_seen: None,
+            window: Default::default(),
         })
         .unwrap();
         assert!(s.find("kitchen").is_some());
