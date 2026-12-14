@@ -10,6 +10,7 @@ object SessionPrefs {
     const val PREF_KEEP_AWAKE = "keep_awake"
     const val PREF_CLIPBOARD = "clipboard_sync"
     const val PREF_SAVED_MUSIC_VOL = "saved_music_vol"
+    const val PREF_AUTO_RECONNECT = "auto_reconnect"
 
     const val PRESET_SMOOTH = 0
     const val PRESET_BALANCED = 1
@@ -25,6 +26,8 @@ object SessionPrefs {
     fun keepAwake(ctx: Context): Boolean = prefs(ctx).getBoolean(PREF_KEEP_AWAKE, true)
 
     fun clipboardSync(ctx: Context): Boolean = prefs(ctx).getBoolean(PREF_CLIPBOARD, true)
+
+    fun autoReconnect(ctx: Context): Boolean = prefs(ctx).getBoolean(PREF_AUTO_RECONNECT, true)
 
     fun setSavedMusicVolume(ctx: Context, vol: Int) {
         prefs(ctx).edit().putInt(PREF_SAVED_MUSIC_VOL, vol).apply()

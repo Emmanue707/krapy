@@ -2,7 +2,13 @@ package com.waghitech.krapy
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class SessionPrefsTest {
     @Test
     fun presetLabels() {
@@ -15,6 +21,11 @@ class SessionPrefsTest {
     fun presetCoerce() {
         assertEquals("Sharp", SessionPrefs.presetLabel(99))
         assertEquals("Smooth", SessionPrefs.presetLabel(-1))
+    }
+
+    @Test
+    fun autoReconnectDefaultOn() {
+        assertEquals(true, SessionPrefs.autoReconnect(RuntimeEnvironment.getApplication()))
     }
 
     @Test
