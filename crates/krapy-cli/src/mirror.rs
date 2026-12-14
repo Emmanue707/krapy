@@ -35,6 +35,13 @@ pub struct MirrorOpts {
     pub verbose: bool,
     pub no_audio: bool,
     pub show_touches: bool,
+    pub window_title: Option<String>,
+    pub borderless: bool,
+    pub always_on_top: bool,
+    pub max_fps_display: u32,
+    pub screenshot_dir: Option<std::path::PathBuf>,
+    pub device_id: Option<String>,
+    pub window_geom: krapy_core::window_geom::WindowGeom,
 }
 
 impl MirrorOpts {
@@ -145,11 +152,13 @@ pub fn run_connect_loop(
 ) -> Result<()> {
     let map = lookup_secrets(&store);
     loop {
+        source.set_reconnecting(true);
         let session = match accept_known(&listener, &map) {
             Ok(s) => s,
             Err(SessionError::HandshakeTimeout) => continue,
             Err(e) => return Err(anyhow::anyhow!("{e:?}")),
         };
+        source.set_reconnecting(false);
         if let Ok(mut g) = control_slot.lock() {
             *g = Some(session.control_tx.clone());
         }
@@ -202,13 +211,16 @@ pub fn run_pair_then_connect(
         .ok()
         .and_then(|g| *g)
         .context("pair secret")?;
+    let pid = hex::encode(session.phone_id());
+    let prev = store.find(&pid).cloned();
     store.upsert(PairedDevice {
-        id: hex::encode(session.phone_id()),
+        id: pid,
         name: session.phone_name().to_string(),
-        alias: None,
+        alias: prev.as_ref().and_then(|d| d.alias.clone()),
         secret: hex::encode(secret),
-        last_addr: None,
+        last_addr: prev.as_ref().and_then(|d| d.last_addr.clone()),
         last_seen: Some(now_secs()),
+        window: prev.map(|d| d.window).unwrap_or_default(),
     })?;
     if let Ok(mut g) = control_slot.lock() {
         *g = Some(session.control_tx.clone());
@@ -506,11 +518,19 @@ fn network_loop(
                 .ok()
                 .map(|p| p.bitrate)
                 .unwrap_or(menu_bitrate);
+            let rtt_ms = stats_win
+                .lock()
+                .ok()
+                .and_then(|w| w.last())
+                .map(|n| n.rtt_ms.round() as u16)
+                .unwrap_or(0);
             source.set_menu_stats(MenuStats {
                 fps,
                 latency_ms,
                 decode_ms,
                 bitrate_bps,
+                rtt_ms,
+                loss_permille,
             });
             let _ = epoch;
         }
@@ -716,11 +736,30 @@ pub fn window_connect(
     let source = FrameSource::new();
     let (ui_tx, slot) = spawn_control_bridge();
     let source_c = source.clone();
+    let win_opts = window_opts_from(&opts);
+    let opts_bg = opts.clone();
     install_ctrlc();
     thread::spawn(move || {
-        let _ = run_connect_loop(listener, store, source_c, slot, opts);
+        let _ = run_connect_loop(listener, store, source_c, slot, opts_bg);
     });
-    krapy_render::run(source, title, ui_tx)
+    krapy_render::run(source, title, ui_tx, win_opts)
+}
+
+fn window_opts_from(opts: &MirrorOpts) -> krapy_render::WindowOpts {
+    let title_override = opts.window_title.clone().filter(|s| !s.is_empty());
+    let mut geom = opts.window_geom;
+    if opts.always_on_top {
+        geom.always_on_top = true;
+    }
+    krapy_render::WindowOpts {
+        title_override,
+        borderless: opts.borderless,
+        always_on_top: opts.always_on_top,
+        max_fps_display: opts.max_fps_display,
+        screenshot_dir: opts.screenshot_dir.clone(),
+        device_id: opts.device_id.clone(),
+        initial_geom: geom,
+    }
 }
 
 pub fn headless_pair(
@@ -760,11 +799,13 @@ pub fn window_pair(
     let (ui_tx, slot) = spawn_control_bridge();
     let source_c = source.clone();
     let connected = Arc::clone(&phone_connected);
+    let win_opts = window_opts_from(&opts);
+    let opts_bg = opts.clone();
     install_ctrlc();
     thread::spawn(move || {
-        let _ = run_pair_then_connect(listener, store, source_c, slot, k, opts, Some(connected));
+        let _ = run_pair_then_connect(listener, store, source_c, slot, k, opts_bg, Some(connected));
     });
-    krapy_render::run(source, title, ui_tx)
+    krapy_render::run(source, title, ui_tx, win_opts)
 }
 
 fn install_ctrlc() {
@@ -791,6 +832,13 @@ mod validate_tests {
             verbose: false,
             no_audio: false,
             show_touches: false,
+            window_title: None,
+            borderless: false,
+            always_on_top: false,
+            max_fps_display: 0,
+            screenshot_dir: None,
+            device_id: None,
+            window_geom: Default::default(),
         }
     }
 
