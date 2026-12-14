@@ -102,7 +102,7 @@ pub fn run_usb(
     device: Option<String>,
     serial: Option<String>,
     port: u16,
-    opts: MirrorOpts,
+    mut opts: MirrorOpts,
 ) -> Result<()> {
     adb::require_on_path()?;
     let serial = adb::wait_usb_device(serial.as_deref())?;
@@ -157,6 +157,7 @@ pub fn run_usb(
         .as_deref()
         .unwrap_or(dev.name.as_str())
         .to_string();
+    enrich_window_opts(&mut opts, dev);
 
     if opts.no_window {
         mirror::headless_connect(listener, store, opts)
@@ -165,7 +166,15 @@ pub fn run_usb(
     }
 }
 
-pub fn run(device: Option<String>, port: u16, opts: MirrorOpts) -> Result<()> {
+fn enrich_window_opts(opts: &mut MirrorOpts, dev: &PairedDevice) {
+    opts.device_id = Some(dev.id.clone());
+    opts.window_geom = dev.window;
+    if !opts.always_on_top {
+        opts.always_on_top = dev.window.always_on_top;
+    }
+}
+
+pub fn run(device: Option<String>, port: u16, mut opts: MirrorOpts) -> Result<()> {
     let store = Store::open_default()?;
     let dev = resolve_device(&store, device.as_deref())?;
     let title = dev
@@ -173,6 +182,7 @@ pub fn run(device: Option<String>, port: u16, opts: MirrorOpts) -> Result<()> {
         .as_deref()
         .unwrap_or(dev.name.as_str())
         .to_string();
+    enrich_window_opts(&mut opts, dev);
 
     let dir = Store::config_dir()?;
     let identity = Identity::load(&dir)?;
