@@ -14,4 +14,6 @@ object NotifFormat {
 
     fun pauseActionLabel(paused: Boolean): String =
         if (paused) "Resume" else "Pause"
+
+    fun disconnectActionLabel(): String = "Disconnect"
 }

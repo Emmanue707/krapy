@@ -20,5 +20,6 @@ class NotifFormatTest {
         assertEquals("Sound: phone", NotifFormat.soundActionLabel(false))
         assertEquals("Pause", NotifFormat.pauseActionLabel(false))
         assertEquals("Resume", NotifFormat.pauseActionLabel(true))
+        assertEquals("Disconnect", NotifFormat.disconnectActionLabel())
     }
 }

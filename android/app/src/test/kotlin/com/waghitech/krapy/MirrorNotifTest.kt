@@ -78,6 +78,19 @@ class MirrorNotifTest {
         assertEquals("Resume", frozen.actions[0].title)
     }
 
+    @Test
+    fun disconnectActionTitle() {
+        val notif = MirrorService.buildSessionNotification(
+            ctx,
+            peerName = "pc",
+            stats = "60 fps · 10 ms · 8.0 Mbps",
+            paused = false,
+            audioOnPc = false,
+            reconnect = false,
+        )
+        assertEquals(NotifFormat.disconnectActionLabel(), notif.actions[2].title)
+    }
+
     private fun intentAction(pi: android.app.PendingIntent): String? {
         val intent = org.robolectric.Shadows.shadowOf(pi).savedIntent
         return intent.action
