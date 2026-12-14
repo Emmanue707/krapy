@@ -48,6 +48,8 @@ pub struct MenuStats {
     pub latency_ms: u16,
     pub decode_ms: u16,
     pub bitrate_bps: u32,
+    pub rtt_ms: u16,
+    pub loss_permille: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,6 +286,98 @@ pub fn build_menu_quads(
         stats.fps, stats.latency_ms, mbps
     );
     line(y, &stat, 0.75, 0.85, 1.0, 1.0);
+}
+
+pub fn build_stats_hud(out: &mut Vec<OverlayQuad>, stats: &MenuStats, win_w: f32, win_h: f32) {
+    out.clear();
+    let scale = ui_scale(win_h);
+    let sc = scale as f32;
+    let x = win_w - 156.0 * sc - PAD;
+    let y = PAD;
+    push_rect(
+        out,
+        x - PAD,
+        y - PAD / 2.0,
+        150.0 * sc,
+        52.0 * sc,
+        (0.08, 0.08, 0.1, 0.75),
+    );
+    let loss = stats.loss_permille as f64 / 10.0;
+    let mbps = stats.bitrate_bps as f64 / 1_000_000.0;
+    let lines = [
+        format!("{} fps", stats.fps),
+        format!("{:.1} Mbps  rtt {} ms", mbps, stats.rtt_ms),
+        format!("loss {:.1}%  dec {} ms", loss, stats.decode_ms),
+    ];
+    for (i, line) in lines.iter().enumerate() {
+        push_text(
+            out,
+            x,
+            y + i as f32 * 14.0 * sc,
+            scale,
+            line,
+            0.85,
+            0.92,
+            1.0,
+            1.0,
+        );
+    }
+}
+
+pub fn build_help_hud(out: &mut Vec<OverlayQuad>, win_w: f32, win_h: f32) {
+    out.clear();
+    let scale = ui_scale(win_h);
+    let sc = scale as f32;
+    let lines = [
+        "Alt+M  menu    Alt+P  pause",
+        "Alt+1/2/3  quality  Alt+S sound",
+        "Alt+K  awake   Alt+B  clipboard",
+        "Alt+R  rotate  Alt+D  disconnect",
+        "Alt+I  stats   Alt+H  shortcuts",
+        "Alt+O  screenshot  Alt+F  fullscreen",
+        "Alt+T  on top  Esc  close menu",
+    ];
+    let w = 240.0 * sc;
+    let h = PAD * 2.0 + lines.len() as f32 * 12.0 * sc;
+    let x = (win_w - w) / 2.0;
+    let y = (win_h - h) / 2.0;
+    push_rect(out, x, y, w, h, (0.06, 0.06, 0.08, 0.88));
+    for (i, line) in lines.iter().enumerate() {
+        push_text(
+            out,
+            x + PAD,
+            y + PAD + i as f32 * 12.0 * sc,
+            scale,
+            line,
+            0.95,
+            0.95,
+            0.95,
+            1.0,
+        );
+    }
+}
+
+pub fn build_reconnect_banner(out: &mut Vec<OverlayQuad>, win_w: f32, win_h: f32) {
+    out.clear();
+    let scale = ui_scale(win_h);
+    let sc = scale as f32;
+    let text = "reconnecting...";
+    let w = 140.0 * sc;
+    let h = 18.0 * sc;
+    let x = (win_w - w) / 2.0;
+    let y = PAD;
+    push_rect(out, x, y, w, h, (0.15, 0.08, 0.05, 0.85));
+    push_text(
+        out,
+        x + PAD,
+        y + 2.0 * sc,
+        scale,
+        text,
+        1.0,
+        0.75,
+        0.45,
+        1.0,
+    );
 }
 
 pub fn build_paused_tag(out: &mut Vec<OverlayQuad>, win_w: f32, win_h: f32) {
