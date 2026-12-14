@@ -2,8 +2,6 @@ package com.waghitech.krapy
 
 import android.content.Context
 import android.media.MediaCodecList
-import android.os.Build
-
 object Diagnostics {
     fun buildText(context: Context): String {
         val sb = StringBuilder()
