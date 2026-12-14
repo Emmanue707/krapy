@@ -11,14 +11,9 @@ object SessionFeedback {
 
     fun pulse(context: Context, kind: Kind) {
         val vibrator = vibrator(context) ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ms = if (kind == Kind.CONNECT) 40L else 25L
-            val amp = if (kind == Kind.CONNECT) 160 else 120
-            vibrator.vibrate(VibrationEffect.createOneShot(ms, amp))
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator.vibrate(if (kind == Kind.CONNECT) 40L else 25L)
-        }
+        val ms = if (kind == Kind.CONNECT) 40L else 25L
+        val amp = if (kind == Kind.CONNECT) 160 else 120
+        vibrator.vibrate(VibrationEffect.createOneShot(ms, amp))
     }
 
     fun statusTint(kind: Kind): Int = when (kind) {

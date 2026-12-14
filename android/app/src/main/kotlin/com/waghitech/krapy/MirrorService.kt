@@ -553,12 +553,7 @@ class MirrorService : Service(), LinkCallbacks {
 
     private fun acquireWifiLock() {
         val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-        } else {
-            @Suppress("DEPRECATION")
-            WifiManager.WIFI_MODE_FULL_HIGH_PERF
-        }
+        val mode = WifiManager.WIFI_MODE_FULL_LOW_LATENCY
         wifiLock = wm.createWifiLock(mode, "krapy-wifi").also { it.acquire() }
     }
 
@@ -678,11 +673,7 @@ class MirrorService : Service(), LinkCallbacks {
             return
         }
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIF_ID, notif, types)
-            } else {
-                startForeground(NOTIF_ID, notif)
-            }
+            startForeground(NOTIF_ID, notif, types)
             fgTypes = types
         } catch (e: Exception) {
             if (micWanted) {
@@ -942,13 +933,11 @@ class MirrorService : Service(), LinkCallbacks {
         fun sessionNotificationsVisible(context: Context): Boolean {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (!nm.areNotificationsEnabled()) return false
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
             val ch = nm.getNotificationChannel(SESSION_CHANNEL_ID) ?: return true
             return ch.importance != NotificationManager.IMPORTANCE_NONE
         }
 
         fun ensureSessionChannel(context: Context) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.getNotificationChannel(SESSION_CHANNEL_ID) != null) return
             nm.deleteNotificationChannel(LEGACY_CHANNEL_ID)
@@ -1082,11 +1071,7 @@ class MirrorService : Service(), LinkCallbacks {
                     putExtra(EXTRA_PORT, portOverride)
                 }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(i)
-            } else {
-                context.startService(i)
-            }
+            context.startForegroundService(i)
         }
     }
 }

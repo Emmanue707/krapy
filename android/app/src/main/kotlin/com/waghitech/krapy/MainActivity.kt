@@ -265,7 +265,6 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
-        if (Build.VERSION.SDK_INT < 29) return
         if (!SessionBridge.clipboardSync) return
         val send = SessionBridge.sendClipboard ?: return
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
@@ -791,7 +790,7 @@ class MainActivity : Activity() {
     }
 
     private fun onSoundPcToggled(on: Boolean) {
-        if (on && Build.VERSION.SDK_INT >= 23 &&
+        if (on &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO)

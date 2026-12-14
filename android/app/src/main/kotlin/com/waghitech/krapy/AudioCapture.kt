@@ -7,7 +7,6 @@ import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.projection.MediaProjection
-import android.os.Build
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -72,7 +71,6 @@ class AudioCapture(
     private var musicSinceMs = 0L
 
     fun start() {
-        if (Build.VERSION.SDK_INT < 29) return
         stop.set(false)
         val rec = openRecord(48000) ?: openRecord(44100) ?: return
         sampleRate = rec.getSampleRate()

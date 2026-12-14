@@ -3,7 +3,6 @@ package com.waghitech.krapy
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -68,11 +67,7 @@ class InputService : AccessibilityService() {
             1 -> performGlobalAction(GLOBAL_ACTION_BACK)
             2 -> performGlobalAction(GLOBAL_ACTION_HOME)
             3 -> performGlobalAction(GLOBAL_ACTION_RECENTS)
-            4 -> {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
-                }
-            }
+            4 -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
         }
     }
 

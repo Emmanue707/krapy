@@ -34,12 +34,7 @@ object CrashLog {
     fun deviceFrom(context: Context): CrashLogDevice {
         val pi = context.packageManager.getPackageInfo(context.packageName, 0)
         val vn = pi.versionName ?: "?"
-        val vc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pi.longVersionCode
-        } else {
-            @Suppress("DEPRECATION")
-            pi.versionCode.toLong()
-        }
+        val vc = pi.longVersionCode
         return CrashLogDevice(
             versionName = vn,
             versionCode = vc,

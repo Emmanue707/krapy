@@ -221,34 +221,28 @@ class Encoder(
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
         if (rich) {
             format.setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                try {
-                    format.setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
-                } catch (_: Exception) {
-                }
-                try {
-                    format.setInteger(MediaFormat.KEY_PRIORITY, 0)
-                } catch (_: Exception) {
-                }
+            try {
+                format.setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
+            } catch (_: Exception) {
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                try {
-                    format.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
-                } catch (_: Exception) {
-                }
+            try {
+                format.setInteger(MediaFormat.KEY_PRIORITY, 0)
+            } catch (_: Exception) {
+            }
+            try {
+                format.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
+            } catch (_: Exception) {
             }
             format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             format.setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
             setBitrateMode(format)
             trySetProfile(format, w, h)
             trySetLowLatency(format)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                try {
-                    format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
-                    format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
-                    format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
-                } catch (_: Exception) {
-                }
+            try {
+                format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+                format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+            } catch (_: Exception) {
             }
         }
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -257,7 +251,6 @@ class Encoder(
     }
 
     private fun setBitrateMode(format: MediaFormat) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val modeCbFd = 3
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {

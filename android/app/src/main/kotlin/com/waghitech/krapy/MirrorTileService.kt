@@ -45,8 +45,9 @@ class MirrorTileService : TileService() {
         val tile = qsTile ?: return
         val on = SessionState.mirroring
         tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "krapy"
-        tile.contentDescription = if (on) "stop mirroring" else "mirror to last PC"
+        tile.label = getString(R.string.app_title)
+        tile.contentDescription =
+            getString(if (on) R.string.tile_cd_stop else R.string.tile_cd_mirror_last)
         tile.updateTile()
     }
 

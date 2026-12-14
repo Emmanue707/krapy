@@ -49,8 +49,8 @@ object Pairing {
             if (part.isEmpty()) continue
             val eq = part.indexOf('=')
             if (eq < 0) throw PairingException("bad query segment")
-            val key = URLDecoder.decode(part.substring(0, eq), StandardCharsets.UTF_8)
-            val value = URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8)
+            val key = URLDecoder.decode(part.substring(0, eq), "UTF-8")
+            val value = URLDecoder.decode(part.substring(eq + 1), "UTF-8")
             params[key] = value
         }
         if (params["v"] != "1") throw PairingException("v must be 1")
@@ -63,7 +63,7 @@ object Pairing {
         val desktopId = params["id"]?.takeIf { idHex.matches(it) }
             ?: throw PairingException("id must be 16 hex chars")
         val nameEnc = params["n"] ?: ""
-        val desktopName = URLDecoder.decode(nameEnc, StandardCharsets.UTF_8)
+        val desktopName = URLDecoder.decode(nameEnc, "UTF-8")
         if (desktopName.isEmpty()) throw PairingException("missing n")
         val k = decodeBase64Url(kEnc)
         if (k.size != 32) throw PairingException("k must decode to 32 bytes")
@@ -89,8 +89,8 @@ object Pairing {
             if (part.isEmpty()) continue
             val eq = part.indexOf('=')
             if (eq < 0) throw PairingException("bad query segment")
-            val key = URLDecoder.decode(part.substring(0, eq), StandardCharsets.UTF_8)
-            val value = URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8)
+            val key = URLDecoder.decode(part.substring(0, eq), "UTF-8")
+            val value = URLDecoder.decode(part.substring(eq + 1), "UTF-8")
             params[key] = value
         }
         val desktopId = params["id"]?.takeIf { idHex.matches(it) }
