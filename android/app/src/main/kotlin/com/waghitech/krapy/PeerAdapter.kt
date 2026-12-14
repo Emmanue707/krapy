@@ -30,6 +30,14 @@ class PeerAdapter(
         val peer = rows[position]
         (row.getChildAt(0) as TextView).text = peer.name
         (row.getChildAt(1) as TextView).text = "${peer.host}:${peer.port}"
+        val hist = PeerPrefs.historyLine(context, peer.id)
+        val histView = row.getChildAt(2) as TextView
+        if (hist != null) {
+            histView.text = hist
+            histView.visibility = View.VISIBLE
+        } else {
+            histView.visibility = View.GONE
+        }
         row.contentDescription =
             context.getString(R.string.cd_peer_row, peer.name)
         row.isClickable = true
@@ -53,6 +61,11 @@ class PeerAdapter(
             addView(TextView(context).apply {
                 textSize = 13f
                 setTextColor(secondary)
+            })
+            addView(TextView(context).apply {
+                textSize = 12f
+                setTextColor(secondary)
+                visibility = View.GONE
             })
         }
     }
