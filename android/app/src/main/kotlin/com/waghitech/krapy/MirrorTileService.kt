@@ -1,5 +1,6 @@
 package com.waghitech.krapy
 
+import android.content.ComponentName
 import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -39,7 +40,7 @@ class MirrorTileService : TileService() {
     companion object {
         fun requestUpdate(context: android.content.Context) {
             try {
-                requestListeningState(context, MirrorTileService::class.java)
+                requestListeningState(context, ComponentName(context, MirrorTileService::class.java))
             } catch (_: Exception) {
             }
         }
