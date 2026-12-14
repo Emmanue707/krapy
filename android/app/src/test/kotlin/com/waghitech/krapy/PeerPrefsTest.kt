@@ -14,6 +14,12 @@ class PeerPrefsTest {
     private val id = "0123456789abcdef"
 
     @Test
+    fun unknownPeerUsesBalancedPreset() {
+        val ctx = RuntimeEnvironment.getApplication()
+        assertEquals(SessionPrefs.PRESET_BALANCED, PeerPrefs.preset(ctx, "missing"))
+    }
+
+    @Test
     fun presetRoundTrip() {
         val ctx = RuntimeEnvironment.getApplication()
         PeerPrefs.setPreset(ctx, id, SessionPrefs.PRESET_SHARP)
