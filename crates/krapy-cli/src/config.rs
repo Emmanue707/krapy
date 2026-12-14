@@ -40,7 +40,9 @@ pub fn load() -> Result<FileConfig> {
 }
 
 pub fn apply_stream(args: &mut StreamArgs, file: &FileConfig) {
-    if args.port == 27183 && let Some(p) = file.port {
+    if args.port == 27183
+        && let Some(p) = file.port
+    {
         args.port = p;
     }
     if args.preset.is_none() {

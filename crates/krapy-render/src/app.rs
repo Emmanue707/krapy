@@ -278,7 +278,9 @@ impl KrapyApp {
     fn toggle_fullscreen(&mut self) {
         self.fullscreen = !self.fullscreen;
         if let Some(w) = &self.window {
-            if self.fullscreen && let Some(mon) = w.current_monitor() {
+            if self.fullscreen
+                && let Some(mon) = w.current_monitor()
+            {
                 w.set_fullscreen(Some(Fullscreen::Borderless(Some(mon))));
             } else {
                 w.set_fullscreen(None);
@@ -292,10 +294,10 @@ impl KrapyApp {
         self.always_on_top = !self.always_on_top;
         if let Some(w) = &self.window {
             w.set_window_level(if self.always_on_top {
-            WindowLevel::AlwaysOnTop
-        } else {
-            WindowLevel::Normal
-        });
+                WindowLevel::AlwaysOnTop
+            } else {
+                WindowLevel::Normal
+            });
         }
     }
 
