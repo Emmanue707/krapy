@@ -29,7 +29,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "krapy",
-    "description": "Low-latency Android screen mirroring for flaky Wi-Fi and phone hotspots, with QR pairing.",
+    "description": "Low-latency Android screen mirroring for flaky Wi-Fi and phone hotspots. QR pairing, no adb required. krapy means mirror in Jiwaka.",
     "url": "https://krapy.waghitech.com/",
     "image": "https://krapy.waghitech.com/og.png",
     "applicationCategory": "UtilitiesApplication",
@@ -43,22 +43,78 @@
     "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
   }
   </script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <div class="wrap">
     <header class="site-head">
-      <img src="favicon.svg" width="32" height="32" alt="krapy logo">
-      <span class="name">krapy</span>
+      <a class="brand" href="#top">
+        <img src="favicon.svg" width="32" height="32" alt="">
+        <span class="name">krapy</span>
+      </a>
+      <nav class="site-nav" aria-label="Page sections">
+        <a href="#download">Download</a>
+        <a href="#features">Features</a>
+        <a href="#shortcuts">Shortcuts</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/Emmanue707/krapy">Source</a>
+      </nav>
     </header>
 
-    <main>
-    <section class="hero" aria-labelledby="hero-heading">
+    <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-heading">
+      <div class="hero-copy">
       <h1 id="hero-heading">Mirror your Android screen without the lag.</h1>
+      <p class="tagline">krapy means mirror in Jiwaka.</p>
       <p class="lead">Built for flaky Wi-Fi and phone hotspots. Rust desktop app, tiny Kotlin phone app. Scan a QR to pair. No adb or developer options unless you want the fallback.</p>
-      <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">Download</a>
-        <a class="btn" href="https://github.com/Emmanue707/krapy">GitHub</a>
+      </div>
+      <div class="hero-illus" aria-hidden="true">
+        <svg viewBox="0 0 200 140" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="8" y="16" width="56" height="100" rx="8" stroke="currentColor" stroke-width="2"/>
+          <rect x="18" y="26" width="36" height="72" rx="2" fill="currentColor" opacity="0.2"/>
+          <circle cx="36" cy="108" r="3" fill="currentColor"/>
+          <path d="M72 64h20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path d="M88 64l6-6M88 64l6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path d="M100 48c24 0 44 8 44 16v24c0 8-20 16-44 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <rect x="108" y="40" width="84" height="56" rx="4" stroke="currentColor" stroke-width="2"/>
+          <rect x="116" y="48" width="68" height="40" rx="2" fill="currentColor" opacity="0.2"/>
+          <rect x="132" y="96" width="36" height="4" rx="1" fill="currentColor" opacity="0.35"/>
+        </svg>
+      </div>
+    </section>
+
+    <section id="download" aria-labelledby="download-heading">
+      <h2 id="download-heading">Download</h2>
+      <p>Android 10 or newer on the phone. Linux, Windows or macOS on the desktop.</p>
+      <div class="download-grid">
+        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">Android APK</a>
+        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">Linux x86_64</a>
+        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">Windows x86_64</a>
+        <a class="btn btn-primary" href="https://github.com/Emmanue707/krapy/releases/latest">macOS Apple Silicon</a>
+      </div>
+      <p class="download-note">All files are on the <a href="https://github.com/Emmanue707/krapy/releases/latest">latest GitHub release</a>. Pick the APK or the archive for your OS.</p>
+    </section>
+
+    <section id="features" aria-labelledby="features-heading">
+      <h2 id="features-heading">Why use krapy</h2>
+      <div class="feature-grid">
+        <article class="feature-card">
+          <h3>Low delay on bad Wi-Fi</h3>
+          <p>Small UDP packets, drop late frames, recover with a fresh keyframe. Bitrate steps down fast and climbs back slowly.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Simple pairing</h3>
+          <p>Run <code>krapy pair</code> on the PC, scan the QR on the phone. ChaCha20-Poly1305 keys come from that one-time code.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Survives IP changes</h3>
+          <p>If the phone hops to a new address on a hotspot, mDNS finds the desktop again without you redoing setup.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Small phone app</h3>
+          <p>About 190 KB APK. Hardware H.264 encode with Wi-Fi power saving held off while mirroring.</p>
+        </article>
       </div>
     </section>
 
@@ -116,6 +172,43 @@
       </ul>
     </section>
 
+    <section id="shortcuts" aria-labelledby="shortcuts-heading">
+      <h2 id="shortcuts-heading">Keyboard shortcuts (desktop)</h2>
+      <p>Phone notification buttons and these keys stay in sync.</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Action</th>
+              <th scope="col">Keys</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Menu</th>
+              <td><kbd>Alt</kbd> + <kbd>M</kbd></td>
+            </tr>
+            <tr>
+              <th scope="row">Pause mirror</th>
+              <td><kbd>Alt</kbd> + <kbd>P</kbd></td>
+            </tr>
+            <tr>
+              <th scope="row">Smooth / Balanced / Sharp</th>
+              <td><kbd>Alt</kbd> + <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></td>
+            </tr>
+            <tr>
+              <th scope="row">Sound on PC</th>
+              <td><kbd>Alt</kbd> + <kbd>S</kbd></td>
+            </tr>
+            <tr>
+              <th scope="row">Disconnect</th>
+              <td><kbd>Alt</kbd> + <kbd>D</kbd></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section aria-labelledby="presets-heading">
       <h2 id="presets-heading">Presets</h2>
       <div class="table-scroll">
@@ -168,18 +261,106 @@
     <section aria-labelledby="linux-heading">
       <h2 id="linux-heading">Install on Linux</h2>
       <p>No sudo needed. Unpack the release, then:</p>
-      <pre><code>mkdir -p ~/.local/bin &amp;&amp; cp krapy ~/.local/bin/
+      <div class="code-wrap">
+        <button type="button" class="copy-btn" data-copy>Copy</button>
+        <pre><code>mkdir -p ~/.local/bin &amp;&amp; cp krapy ~/.local/bin/
 krapy pair</code></pre>
+      </div>
       <p>If <code>krapy</code> is not found, open a new terminal or add <code>~/.local/bin</code> to your <code>PATH</code>.</p>
+    </section>
+
+    <section aria-labelledby="compare-heading">
+      <h2 id="compare-heading">krapy vs scrcpy</h2>
+      <p>Both are free and open source. scrcpy is mature and widely used. krapy is younger and tuned for Wi-Fi that drops packets.</p>
+      <div class="table-scroll">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th scope="col">Topic</th>
+              <th scope="col">krapy</th>
+              <th scope="col">scrcpy</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Pairing</th>
+              <td>QR scan, optional adb USB fallback</td>
+              <td>USB adb or wireless adb</td>
+            </tr>
+            <tr>
+              <th scope="row">Transport</th>
+              <td>UDP video, adaptive bitrate, late frames dropped</td>
+              <td>Tcp via adb, very solid on USB</td>
+            </tr>
+            <tr>
+              <th scope="row">Reconnect</th>
+              <td>mDNS when the phone IP changes</td>
+              <td>You reconnect adb yourself</td>
+            </tr>
+            <tr>
+              <th scope="row">Maturity</th>
+              <td>v0.1, early testing</td>
+              <td>Battle tested for years</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="faq" aria-labelledby="faq-heading">
+      <h2 id="faq-heading">FAQ</h2>
+      <ul class="faq-list">
+        <li>
+          <details>
+            <summary>Do I need adb?</summary>
+            <p class="faq-body">No for normal use. Install the APK, run <code>krapy pair</code> on the PC, scan the QR. adb is only for the USB fallback or wireless adb debugging.</p>
+          </details>
+        </li>
+        <li>
+          <details>
+            <summary>Why is there no picture?</summary>
+            <p class="faq-body">Check both devices are on the same network. Allow UDP through the firewall on the PC. On a phone hotspot, some carriers block device-to-device traffic; try a home router or USB adb instead.</p>
+          </details>
+        </li>
+        <li>
+          <details>
+            <summary>Why does touch not work on the PC?</summary>
+            <p class="faq-body">On Android 13+, sideloaded apps need restricted settings allowed before accessibility can turn on. See the steps above under remote control.</p>
+          </details>
+        </li>
+        <li>
+          <details>
+            <summary>Is it encrypted?</summary>
+            <p class="faq-body">Yes. ChaCha20-Poly1305 with keys from the QR pairing flow. See the protocol notes in the GitHub repo.</p>
+          </details>
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="trouble-heading">
+      <h2 id="trouble-heading">Troubleshooting</h2>
+      <ul class="fast-list">
+        <li><strong>No picture:</strong> same Wi-Fi or hotspot, firewall allows UDP, keep <code>krapy pair</code> running while you scan.</li>
+        <li><strong>No touch:</strong> enable accessibility after allowing restricted settings on Android 13+.</li>
+        <li><strong>Android 13 restricted setting:</strong> Apps &gt; krapy &gt; menu &gt; Allow restricted settings, then Accessibility &gt; krapy on.</li>
+        <li><strong>Hotspot oddities:</strong> mDNS may fail if the hotspot blocks multicast; try LAN Wi-Fi or <code>krapy connect --usb</code>.</li>
+        <li><strong>Still stuck:</strong> run <code>krapy connect -v</code> on the desktop and open an issue on GitHub with what you see.</li>
+      </ul>
     </section>
 
     </main>
 
     <footer class="site-foot">
-      <p>krapy means mirror in Jiwaka language</p>
-      <p>Licensed under MIT or Apache-2.0, at your option.</p>
-      <p>Emmanuel Kokele · <a href="https://waghitech.com">Waghi Tech</a></p>
+      <p>krapy means mirror in Jiwaka.</p>
+      <p>Licensed under <a href="https://github.com/Emmanue707/krapy/blob/main/LICENSE-MIT">MIT</a> or <a href="https://github.com/Emmanue707/krapy/blob/main/LICENSE-APACHE">Apache-2.0</a>, at your option.</p>
+      <p>
+        <a href="https://github.com/Emmanue707/krapy">GitHub</a>
+        · <a href="https://github.com/Emmanue707/krapy/releases/latest">Releases</a>
+        · <a href="https://github.com/Emmanue707/krapy/tree/main/web">Site source</a>
+        · <a href="https://waghitech.com">Waghi Tech</a>
+      </p>
     </footer>
   </div>
+  <script src="site.js?v=1" defer></script>
 </body>
 </html>
