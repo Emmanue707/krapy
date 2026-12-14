@@ -28,9 +28,11 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Switch
+import android.widget.ScrollView
 import android.widget.Toast
 import android.os.Handler
 import android.os.Looper
+import android.view.View.MeasureSpec
 import kotlin.math.max
 
 class MainActivity : Activity() {
@@ -40,7 +42,6 @@ class MainActivity : Activity() {
     private lateinit var statusLine: TextView
     private lateinit var remoteBlock: LinearLayout
     private lateinit var pairedLabel: TextView
-    private lateinit var emptyPeers: TextView
     private var peerRows: List<Peer> = emptyList()
     private var peerAdapter: PeerAdapter? = null
     private var pendingPeer: Peer? = null
@@ -62,6 +63,7 @@ class MainActivity : Activity() {
     private var presetSmooth: Button? = null
     private var presetBalanced: Button? = null
     private var presetSharp: Button? = null
+    private var emptyCard: LinearLayout? = null
     private val tickHandler = Handler(Looper.getMainLooper())
     private val tickRunnable = object : Runnable {
         override fun run() {
@@ -78,22 +80,30 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         peers = Peers(this)
-        val root = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(basePadH, basePadTop, basePadH, basePadBottom)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val scroll = ScrollView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
+            isFillViewport = true
+            addView(content)
         }
-        applyWindowInsets(root)
-        root.addView(TextView(this).apply {
-            text = "krapy"
+        val root = scroll
+        applyWindowInsets(scroll)
+        content.addView(TextView(this).apply {
+            text = getString(R.string.app_title)
             textSize = 28f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(textPrimary())
         })
-        root.addView(TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = "${peers.phoneName()} · ${peers.phoneId()}"
             textSize = 13f
             setTextColor(textSecondary())
@@ -104,45 +114,44 @@ class MainActivity : Activity() {
             setTextColor(textSecondary())
             setPadding(0, 0, 0, dp(16))
         }
-        root.addView(statusLine)
-        connectedCard = buildConnectedCard().also { root.addView(it) }
+        content.addView(statusLine)
+        connectedCard = buildConnectedCard().also { content.addView(it) }
+        emptyCard = buildEmptyCard().also { content.addView(it) }
         remoteBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        root.addView(remoteBlock)
+        content.addView(remoteBlock)
         pairedLabel = TextView(this).apply {
-            text = "paired desktops · tap to mirror, hold to forget"
+            text = getString(R.string.paired_section)
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(textSecondary())
             setPadding(0, dp(8), 0, dp(4))
         }
-        root.addView(pairedLabel)
-        emptyPeers = TextView(this).apply {
-            text = "no desktops paired yet"
-            textSize = 13f
-            setTextColor(textSecondary())
-            setPadding(0, dp(4), 0, dp(8))
-            visibility = View.GONE
-        }
-        root.addView(emptyPeers)
-        listView = ListView(this).apply {
+        content.addView(pairedLabel)
+        listView = object : ListView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val expand = MeasureSpec.makeMeasureSpec(1 shl 20, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, expand)
+            }
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
             )
+            isNestedScrollingEnabled = false
         }
-        root.addView(listView)
-        root.addView(primaryButton("Scan QR") { startScan() }.apply {
+        content.addView(listView)
+        content.addView(primaryButton(getString(R.string.scan_qr)) { startScan() }.apply {
+            contentDescription = getString(R.string.cd_scan_qr)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(12) }
         })
         uriField = EditText(this).apply {
-            hint = "krapy://pair?..."
+            hint = getString(R.string.pair_uri_hint)
             setSingleLine()
             minHeight = dp(48)
             layoutParams = LinearLayout.LayoutParams(
@@ -150,14 +159,16 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(12) }
         }
-        root.addView(uriField)
-        root.addView(primaryButton("Pair") { pairFromField() }.apply {
+        content.addView(uriField)
+        content.addView(primaryButton(getString(R.string.pair_manual)) { pairFromField() }.apply {
+            contentDescription = getString(R.string.cd_pair_from_field)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) }
         })
         setContentView(root)
+        restoreCapturePending(savedInstanceState)
         maybeShowLastCrash()
         refreshRemoteBlock()
         refreshStatus()
@@ -170,6 +181,17 @@ class MainActivity : Activity() {
         }
         refreshList()
         handleViewIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        CapturePending.write(
+            outState,
+            pendingPeer?.id,
+            pendingHostOverride,
+            pendingPortOverride,
+            pendingResumeCapture,
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -246,8 +268,8 @@ class MainActivity : Activity() {
                 if (peer == null) return
                 if (resultCode != RESULT_OK || data == null) {
                     clearUsbPrompt()
-                    statusLine.text = "screen capture was cancelled, tap Start to try again"
-                    Toast.makeText(this, "capture denied", Toast.LENGTH_SHORT).show()
+                    statusLine.text = UserMessages.captureDenied()
+                    Toast.makeText(this, UserMessages.captureDenied(), Toast.LENGTH_LONG).show()
                     return
                 }
                 MirrorService.start(
@@ -337,7 +359,7 @@ class MainActivity : Activity() {
                 startWhenResumed()
             }
         } catch (e: PairingException) {
-            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, UserMessages.pairingError(e.message ?: "invalid link"), Toast.LENGTH_LONG).show()
         } catch (t: Throwable) {
             CrashLog.record(this, t, "connectUri")
             Toast.makeText(this, t.message ?: "connect failed", Toast.LENGTH_LONG).show()
@@ -361,7 +383,7 @@ class MainActivity : Activity() {
             pendingPortOverride = null
             startWhenResumed()
         } catch (e: PairingException) {
-            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, UserMessages.pairingError(e.message ?: "invalid link"), Toast.LENGTH_LONG).show()
         } catch (t: Throwable) {
             CrashLog.record(this, t, "pairUri")
             Toast.makeText(this, t.message ?: "pair failed", Toast.LENGTH_LONG).show()
@@ -370,7 +392,10 @@ class MainActivity : Activity() {
 
     private fun refreshList() {
         peerRows = peers.list()
-        emptyPeers.visibility = if (peerRows.isEmpty()) View.VISIBLE else View.GONE
+        val empty = peerRows.isEmpty()
+        emptyCard?.visibility = if (empty) View.VISIBLE else View.GONE
+        pairedLabel.visibility = if (empty) View.GONE else View.VISIBLE
+        listView.visibility = if (empty) View.GONE else View.VISIBLE
         val adapter = peerAdapter
         if (adapter == null) {
             peerAdapter = PeerAdapter(this, peerRows, textPrimary(), textSecondary()).also { listView.adapter = it }
@@ -386,9 +411,9 @@ class MainActivity : Activity() {
             SessionState.mirroring && mirroring != null -> "connected"
             mirroring != null -> "mirroring to $mirroring"
             peerRows.isNotEmpty() -> "paired (${peerRows.size} desktop${if (peerRows.size == 1) "" else "s"})"
-            else -> "idle"
+            else -> getString(R.string.status_idle)
         }
-        val problem = MirrorService.lastProblem
+        val problem = MirrorService.lastProblem?.let { UserMessages.connectProblem(it) }
         statusLine.text = if (problem != null) "$base\n$problem" else base
         refreshConnectedVisibility()
     }
@@ -518,14 +543,49 @@ class MainActivity : Activity() {
         startService(Intent(this, MirrorService::class.java).setAction(MirrorService.ACTION_DISCONNECT))
     }
 
+    private fun buildEmptyCard(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, 0, 0, dp(12))
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.empty_title)
+                textSize = 18f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(textPrimary())
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.empty_body)
+                textSize = 14f
+                setTextColor(textSecondary())
+                setPadding(0, dp(8), 0, dp(12))
+            })
+            addView(primaryButton(getString(R.string.scan_qr)) { startScan() }.apply {
+                contentDescription = getString(R.string.cd_scan_qr)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
+            })
+        }
+    }
+
+    private fun restoreCapturePending(savedInstanceState: Bundle?) {
+        val pending = CapturePending.read(savedInstanceState) ?: return
+        pendingPeer = peers.list().firstOrNull { it.id == pending.peerId }
+        pendingHostOverride = pending.host
+        pendingPortOverride = pending.port
+        pendingResumeCapture = pending.resumeWhenReady
+    }
+
     private fun buildConnectedCard(): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             background = GradientDrawable().apply {
-                setStroke(dp(1), accentColor())
+                setStroke(dp(1), getColor(R.color.card_stroke))
                 cornerRadius = dp(8).toFloat()
-                setColor(0x08000000)
+                setColor(getColor(R.color.card_fill))
             }
             setPadding(dp(12), dp(12), dp(12), dp(12))
             layoutParams = LinearLayout.LayoutParams(
@@ -571,9 +631,9 @@ class MainActivity : Activity() {
         card.addView(notifOffBlock)
         card.addView(labelRow("Quality"))
         val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        presetSmooth = presetChip(presetRow, "Smooth", SessionPrefs.PRESET_SMOOTH)
-        presetBalanced = presetChip(presetRow, "Balanced", SessionPrefs.PRESET_BALANCED)
-        presetSharp = presetChip(presetRow, "Sharp", SessionPrefs.PRESET_SHARP)
+        presetSmooth = presetChip(presetRow, "Smooth", SessionPrefs.PRESET_SMOOTH, R.string.cd_preset_smooth)
+        presetBalanced = presetChip(presetRow, "Balanced", SessionPrefs.PRESET_BALANCED, R.string.cd_preset_balanced)
+        presetSharp = presetChip(presetRow, "Sharp", SessionPrefs.PRESET_SHARP, R.string.cd_preset_sharp)
         card.addView(presetRow)
         soundSwitch = toggleRow(card, "Sound on PC") { on ->
             onSoundPcToggled(on)
@@ -593,18 +653,21 @@ class MainActivity : Activity() {
         pauseButton = secondaryButton("Pause") {
             startService(Intent(this, MirrorService::class.java).setAction(MirrorService.ACTION_TOGGLE_PAUSE))
         }.apply {
+            contentDescription = getString(R.string.cd_pause)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         row.addView(pauseButton)
         row.addView(secondaryButton("Rotate PC") {
             startService(Intent(this, MirrorService::class.java).setAction(MirrorService.ACTION_ROTATE))
         }.apply {
+            contentDescription = getString(R.string.cd_rotate_pc)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = dp(8)
             }
         })
         card.addView(row)
         card.addView(primaryButton("Disconnect") { stopMirrorService() }.apply {
+            contentDescription = getString(R.string.cd_disconnect)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -638,6 +701,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         val sw = Switch(this).apply {
+            contentDescription = label
             setOnCheckedChangeListener { _, checked -> on(checked) }
         }
         row.addView(sw)
@@ -645,7 +709,7 @@ class MainActivity : Activity() {
         return sw
     }
 
-    private fun presetChip(parent: LinearLayout, label: String, id: Int): Button {
+    private fun presetChip(parent: LinearLayout, label: String, id: Int, cdRes: Int): Button {
         val b = secondaryButton(label) {
             SessionPrefs.prefs(this).edit().putInt(SessionPrefs.PREF_PRESET, id).apply()
             updatePresetHighlight(id)
@@ -656,6 +720,7 @@ class MainActivity : Activity() {
                 },
             )
         }
+        b.contentDescription = getString(cdRes)
         b.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginEnd = dp(4)
         }
@@ -671,7 +736,7 @@ class MainActivity : Activity() {
         )
         for ((id, btn) in chips) {
             val on = id == active
-            btn?.setTextColor(if (on) 0xFFFFFFFF.toInt() else accentColor())
+            btn?.setTextColor(if (on) getColor(R.color.on_accent) else accentColor())
             btn?.background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 if (on) setColor(accentColor()) else {
@@ -711,7 +776,7 @@ class MainActivity : Activity() {
     private fun refreshConnectedCard() {
         val snap = SessionState.snap
         val name = snap.peerName.ifEmpty { MirrorService.activePeerName ?: "desktop" }
-        connectedTitle?.text = "Mirroring to $name"
+        connectedTitle?.text = getString(R.string.mirroring_to, name)
         connectedStats?.text = "${snap.transport} · ${SessionState.statsLine(snap)}"
         pauseButton?.text = if (snap.paused) "Resume" else "Pause"
         val sound = SessionState.audioOnPc
@@ -781,6 +846,9 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setMessage("Forget ${peer.name}?")
             .setPositiveButton("Forget") { _, _ ->
+                if (MirrorService.activePeerId == peer.id) {
+                    stopMirrorService()
+                }
                 peers.forget(peer.id)
                 refreshList()
             }
@@ -788,7 +856,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun applyWindowInsets(root: LinearLayout) {
+    private fun applyWindowInsets(root: ScrollView) {
         if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener { v, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
@@ -841,7 +909,7 @@ class MainActivity : Activity() {
             text = label
             isAllCaps = false
             minHeight = dp(48)
-            setTextColor(ColorStateList.valueOf(0xFFFFFFFF.toInt()))
+            setTextColor(ColorStateList.valueOf(getColor(R.color.on_accent)))
             background = GradientDrawable().apply {
                 setColor(accentColor())
                 cornerRadius = dp(8).toFloat()
