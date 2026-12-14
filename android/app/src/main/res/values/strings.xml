@@ -1,4 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="input_service_description">krapy remote control (reads the focused field only when sending text from desktop)</string>
+    <string name="app_title">krapy</string>
+    <string name="paired_section">paired desktops · tap to mirror, hold to forget</string>
+    <string name="empty_title">no PC paired yet</string>
+    <string name="empty_body">On the PC run krapy pair, then scan the QR code or paste the link here.</string>
+    <string name="scan_qr">Scan QR</string>
+    <string name="pair_manual">Pair</string>
+    <string name="pair_uri_hint">krapy://pair?…</string>
+    <string name="status_idle">idle</string>
+    <string name="status_connected">connected</string>
+    <string name="mirroring_to">Mirroring to %1$s</string>
+    <string name="scan_point_at">point at the QR from krapy pair</string>
+    <string name="scan_still_looking">still looking: hold the phone 20-30 cm away, fill the frame with the QR</string>
+    <string name="scan_not_krapy">not a krapy QR</string>
+    <string name="scan_paste">paste link instead</string>
+    <string name="scan_paste_title">Paste pairing link</string>
+    <string name="scan_camera_denied">Camera permission is required to scan pairing QR codes. Open Settings to allow camera, or paste the link from the PC.</string>
+    <string name="cd_scan_qr">scan pairing QR code</string>
+    <string name="cd_pair_from_field">pair using pasted link</string>
+    <string name="cd_disconnect">stop mirroring and disconnect</string>
+    <string name="cd_pause">pause or resume mirroring</string>
+    <string name="cd_rotate_pc">rotate desktop view</string>
+    <string name="cd_preset_smooth">smooth quality preset</string>
+    <string name="cd_preset_balanced">balanced quality preset</string>
+    <string name="cd_preset_sharp">sharp quality preset</string>
+    <string name="cd_peer_row">mirror to %1$s</string>
 </resources>
