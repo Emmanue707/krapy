@@ -128,48 +128,6 @@ impl Counters {
     }
 }
 
-#[cfg(test)]
-mod validate_tests {
-    use super::*;
-    use krapy_core::Preset;
-
-    fn base() -> MirrorOpts {
-        MirrorOpts {
-            preset: Preset::Balanced,
-            decoder: None,
-            max_size: None,
-            bitrate: None,
-            fps: None,
-            stats: false,
-            no_window: false,
-            verbose: false,
-            no_audio: false,
-            show_touches: false,
-        }
-    }
-
-    #[test]
-    fn rejects_bad_stream_flags() {
-        let mut o = base();
-        o.bitrate = Some(0);
-        assert!(o.validate().is_err());
-        o.bitrate = Some(8);
-        o.fps = Some(0);
-        assert!(o.validate().is_err());
-        o.fps = Some(60);
-        o.max_size = Some(100);
-        assert!(o.validate().is_err());
-    }
-
-    #[test]
-    fn ceiling_uses_mbps() {
-        let mut o = base();
-        o.bitrate = Some(8);
-        o.validate().unwrap();
-        assert_eq!(o.ceiling().bitrate, 8_000_000);
-    }
-}
-
 fn preset_from_id(id: u8) -> Preset {
     match id {
         0 => Preset::LowLatency,
@@ -814,4 +772,46 @@ fn install_ctrlc() {
     ONCE.call_once(|| {
         let _ = ctrlc::set_handler(|| std::process::exit(0));
     });
+}
+
+#[cfg(test)]
+mod validate_tests {
+    use super::*;
+    use krapy_core::Preset;
+
+    fn base() -> MirrorOpts {
+        MirrorOpts {
+            preset: Preset::Balanced,
+            decoder: None,
+            max_size: None,
+            bitrate: None,
+            fps: None,
+            stats: false,
+            no_window: false,
+            verbose: false,
+            no_audio: false,
+            show_touches: false,
+        }
+    }
+
+    #[test]
+    fn rejects_bad_stream_flags() {
+        let mut o = base();
+        o.bitrate = Some(0);
+        assert!(o.validate().is_err());
+        o.bitrate = Some(8);
+        o.fps = Some(0);
+        assert!(o.validate().is_err());
+        o.fps = Some(60);
+        o.max_size = Some(100);
+        assert!(o.validate().is_err());
+    }
+
+    #[test]
+    fn ceiling_uses_mbps() {
+        let mut o = base();
+        o.bitrate = Some(8);
+        o.validate().unwrap();
+        assert_eq!(o.ceiling().bitrate, 8_000_000);
+    }
 }
