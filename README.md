@@ -113,6 +113,11 @@ Other commands:
 krapy list                      # paired phones, adb devices
 krapy alias <device> <name>
 krapy forget <device>
+krapy version                   # build version and decoder features
+krapy config show | path        # read or print ~/.config/krapy/config.toml
+krapy completions bash          # shell completions (zsh, fish, powershell)
+krapy doctor --json             # machine-readable health checks
+krapy list --json               # paired phones and adb as JSON
 krapy pair --adb [serial]       # send the pairing link over adb, no scan
 krapy connect --usb [--serial S]  # one-command USB mirroring (adb reverse)
 krapy adb                         # same as connect --usb
@@ -133,7 +138,10 @@ Wireless debugging: `krapy adb pair <ip:port> <code>` then `krapy connect --usb`
 
 Useful flags: `--preset high-quality|balanced|low-latency|hotspot`,
 `--bitrate`, `--fps`, `--max-size`, `--decoder ffmpeg|openh264`, `--stats`,
-`--no-window`, `--no-audio`, `connect --usb --show-touches`.
+`--no-window`, `--no-audio`, `--window-title`, `--borderless`,
+`--max-fps-display`, `--screenshot-dir`, `--always-on-top`,
+`connect --usb --show-touches`. Defaults can live in
+`~/.config/krapy/config.toml` (CLI flags override).
 
 ## While connected
 
@@ -148,8 +156,16 @@ On the PC mirror window (`krapy connect`):
 | Alt+K | keep phone screen awake |
 | Alt+B | clipboard sync |
 | Alt+R | rotate PC view (Ctrl+R rotates locally only) |
+| Alt+I | show / hide stats (fps, bitrate, rtt, loss, decode) |
+| Alt+H | show / hide shortcut help |
+| Alt+O | screenshot to PNG (`--screenshot-dir`; Port Moresby time in name) |
+| Alt+F or F11 | fullscreen |
+| Alt+T | always on top (remembered per device) |
 | Alt+D | disconnect |
 | Esc | close menu when open |
+
+While the phone reconnects, a banner reads **reconnecting...** in the window.
+Window size, position, fullscreen and on-top are saved per paired device.
 
 On the phone, the krapy home screen shows live stats and controls when mirroring:
 quality (Smooth / Balanced / Sharp), pause, rotate the PC window, sound on PC
