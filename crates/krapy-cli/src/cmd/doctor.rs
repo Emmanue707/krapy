@@ -2,6 +2,7 @@ use std::process;
 use std::time::Duration;
 
 use anyhow::Result;
+use serde::Serialize;
 
 use krapy_core::device::{Identity, Store};
 use krapy_transport::{adb, browse};
@@ -13,6 +14,13 @@ enum LinuxDistro {
     Fedora,
     Ubuntu,
     Other,
+}
+
+#[derive(Debug, Serialize)]
+struct CheckLine {
+    id: &'static str,
+    status: &'static str,
+    detail: String,
 }
 
 fn linux_distro() -> LinuxDistro {
@@ -77,87 +85,167 @@ pub(crate) fn pair_still_waiting_hint(port: u16) -> String {
     )
 }
 
-pub fn run(port: u16) -> Result<()> {
+pub fn run(port: u16, json: bool) -> Result<()> {
+    let mut lines = Vec::new();
     let mut failed = false;
 
     match net::config_dir_writable() {
-        Ok(()) => println!("ok  config dir writable"),
+        Ok(()) => lines.push(CheckLine {
+            id: "config_dir",
+            status: "pass",
+            detail: "config dir writable".into(),
+        }),
         Err(e) => {
             failed = true;
-            println!("fail  config dir writable — {}", e);
+            lines.push(CheckLine {
+                id: "config_dir",
+                status: "fail",
+                detail: e.to_string(),
+            });
         }
     }
 
     match Store::config_dir().and_then(|dir| Identity::load(&dir)) {
-        Ok(id) => println!("ok  identity present ({})", id.id()),
+        Ok(id) => lines.push(CheckLine {
+            id: "identity",
+            status: "pass",
+            detail: format!("identity present ({})", id.id()),
+        }),
         Err(e) => {
             failed = true;
-            println!("fail  identity present — {}", e);
+            lines.push(CheckLine {
+                id: "identity",
+                status: "fail",
+                detail: e.to_string(),
+            });
         }
     }
 
-    let port_ok = net::port_free_udp_tcp(port).is_ok();
-    match port_ok {
-        true => {
-            println!("ok  port {} bindable (udp+tcp)", port);
-            println!("info  firewall — {}", firewall_hint(port));
+    match net::port_free_udp_tcp(port) {
+        Ok(()) => {
+            lines.push(CheckLine {
+                id: "port_bind",
+                status: "pass",
+                detail: format!("port {port} bindable (udp+tcp)"),
+            });
+            lines.push(CheckLine {
+                id: "firewall",
+                status: "info",
+                detail: firewall_hint(port),
+            });
         }
-        false => {
+        Err(e) => {
             failed = true;
-            println!(
-                "fail  port {} bindable — pick another --port or free the port",
-                port
-            );
-            if let Err(e) = net::port_free_udp_tcp(port) {
-                println!("      {}", e);
-            }
+            lines.push(CheckLine {
+                id: "port_bind",
+                status: "fail",
+                detail: format!("port {port} not bindable: {e}"),
+            });
         }
     }
 
     let decoders = krapy_decode::available();
     if decoders.is_empty() {
         failed = true;
-        println!("fail  video decoders — rebuild with ffmpeg or openh264 feature");
+        lines.push(CheckLine {
+            id: "decoders",
+            status: "fail",
+            detail: "rebuild with ffmpeg or openh264 feature".into(),
+        });
     } else {
-        println!("ok  video decoders: {}", decoders.join(", "));
+        lines.push(CheckLine {
+            id: "decoders",
+            status: "pass",
+            detail: decoders.join(", "),
+        });
     }
 
     match browse(Duration::from_millis(200)) {
-        Ok(_) => println!("ok  mDNS multicast socket"),
+        Ok(peers) => {
+            let detail = if peers.is_empty() {
+                "mDNS multicast ok (no krapy peers seen yet)".into()
+            } else {
+                format!("mDNS ok ({} peer(s) on lan)", peers.len())
+            };
+            lines.push(CheckLine {
+                id: "mdns",
+                status: "pass",
+                detail,
+            });
+        }
         Err(e) => {
             failed = true;
-            println!("fail  mDNS multicast socket — {}", e);
+            lines.push(CheckLine {
+                id: "mdns",
+                status: "fail",
+                detail: e.to_string(),
+            });
         }
     }
 
     if adb::on_path() {
         match adb::version() {
-            Ok(v) => println!("ok  adb on PATH ({v})"),
-            Err(e) => println!("warn  adb broken — reinstall platform-tools; {e}"),
-        }
-        match adb::devices() {
-            Ok(devs) if devs.is_empty() => println!(
-                "info  wireless debugging — enable on phone, then: krapy adb pair <host:port> <code>"
-            ),
-            Ok(_) => {}
-            Err(e) => println!("warn  adb devices — {e}"),
+            Ok(v) => lines.push(CheckLine {
+                id: "adb",
+                status: "pass",
+                detail: v,
+            }),
+            Err(e) => lines.push(CheckLine {
+                id: "adb",
+                status: "warn",
+                detail: e.to_string(),
+            }),
         }
     } else {
         failed = true;
-        println!("fail  adb on PATH — install Android platform-tools");
+        lines.push(CheckLine {
+            id: "adb",
+            status: "fail",
+            detail: "install Android platform-tools".into(),
+        });
     }
 
     match net::primary_lan_ipv4() {
-        Ok(ip) => println!("ok  primary LAN IPv4 {ip}"),
+        Ok(ip) => lines.push(CheckLine {
+            id: "lan_ipv4",
+            status: "pass",
+            detail: ip.to_string(),
+        }),
         Err(e) => {
             failed = true;
-            println!("fail  primary LAN IPv4 — check network; {e}");
+            lines.push(CheckLine {
+                id: "lan_ipv4",
+                status: "fail",
+                detail: e.to_string(),
+            });
         }
     }
 
     match krapy_render::probe_gpu() {
-        Some(desc) => println!("ok  gpu adapter {desc}"),
-        None => println!("warn  gpu adapter — install/update GPU drivers for windowed mirroring"),
+        Some(desc) => lines.push(CheckLine {
+            id: "gpu",
+            status: "pass",
+            detail: desc,
+        }),
+        None => lines.push(CheckLine {
+            id: "gpu",
+            status: "warn",
+            detail: "install/update GPU drivers for windowed mirroring".into(),
+        }),
+    }
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&serde_json::json!({
+                "ok": !failed,
+                "checks": lines,
+            }))?
+        );
+    } else {
+        for c in &lines {
+            println!("{}  {} — {}", c.status, c.id, c.detail);
+        }
     }
 
     if failed {
@@ -180,5 +268,19 @@ mod tests {
     fn pair_waiting_hint_includes_port() {
         let h = pair_still_waiting_hint(27183);
         assert!(h.contains("27183"));
+    }
+
+    #[test]
+    fn check_status_values() {
+        assert_eq!(
+            CheckLine {
+                id: "x",
+                status: "pass",
+                detail: "y".into(),
+            }
+            .status
+            .len(),
+            4
+        );
     }
 }
