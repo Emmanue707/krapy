@@ -74,6 +74,8 @@ class MirrorService : Service(), LinkCallbacks {
     private var transportLabel = "Wi‑Fi"
     private var lastNotifSnap: SessionState.Snap? = null
     private var lastNotifAtMs = 0L
+    private var sessionStartedAtMs: Long = 0L
+    private var connectedOnce: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -177,6 +179,10 @@ class MirrorService : Service(), LinkCallbacks {
             peer = linkPeer
             activePeerName = p.name
             activePeerId = p.id
+            LastMirror.setPeerId(this, p.id)
+            sessionStartedAtMs = System.currentTimeMillis()
+            connectedOnce = false
+            applyStoredPreset(p.id)
             transportLabel = if (isLoopbackHost(linkPeer.host)) "USB" else "Wi‑Fi"
             paused = false
             SessionState.mirroring = true
@@ -223,7 +229,8 @@ class MirrorService : Service(), LinkCallbacks {
                     if (link === lk) connecting.set(false)
                 }
                 if (ok && link === lk) {
-                    lk.sendPreset(SessionPrefs.preset(this@MirrorService))
+                    onLinkUp()
+                    lk.sendPreset(activePreset())
                     pushSettings()
                     if (SessionPrefs.soundOnPc(this@MirrorService)) {
                         startAudioCapture()
@@ -334,6 +341,7 @@ class MirrorService : Service(), LinkCallbacks {
     // one connect attempt at a time: the first connect or a single reconnect loop
     @Synchronized
     private fun beginReconnect(immediate: Boolean) {
+        if (!SessionPrefs.autoReconnect(this)) return
         if (!running.get() || connecting.get()) return
         if (immediate) backoffMs = 250
         if (reconnectThread?.isAlive == true && reconnecting.get()) return
@@ -387,7 +395,8 @@ class MirrorService : Service(), LinkCallbacks {
                     refreshForegroundNotif(false)
                     enc.requestKeyframe()
                 }
-                lk.sendPreset(SessionPrefs.preset(this@MirrorService))
+                onLinkUp()
+                lk.sendPreset(activePreset())
                 pushSettings()
                 return
             }
@@ -449,7 +458,7 @@ class MirrorService : Service(), LinkCallbacks {
             proj.registerCallback(cb, mainHandler)
         }
         projection = proj
-        val pq = SessionPrefs.presetQuality(SessionPrefs.preset(this))
+        val pq = SessionPrefs.presetQuality(activePreset())
         enc.start(displayW, displayH, pq.maxLong, pq.fps, pq.bitrate)
         val surface = enc.inputSurface
         try {
@@ -535,6 +544,7 @@ class MirrorService : Service(), LinkCallbacks {
         if (!running.get()) {
             return
         }
+        recordSessionHistory()
         teardown()
         updateNotifStopped(reason)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -602,6 +612,10 @@ class MirrorService : Service(), LinkCallbacks {
     }
 
     private fun teardown() {
+        if (connectedOnce) {
+            SessionFeedback.pulse(this, SessionFeedback.Kind.DISCONNECT)
+        }
+        connectedOnce = false
         stopAudioCapture()
         fgTypes = -1
         releaseScreenWake()
@@ -642,6 +656,7 @@ class MirrorService : Service(), LinkCallbacks {
         projectionCallback = null
         projection?.stop()
         projection = null
+        MirrorTileService.requestUpdate(this)
     }
 
     private fun refreshForegroundNotif(reconnect: Boolean) {
@@ -714,6 +729,7 @@ class MirrorService : Service(), LinkCallbacks {
     private fun applyPreset(id: Int) {
         val preset = id.coerceIn(SessionPrefs.PRESET_SMOOTH, SessionPrefs.PRESET_SHARP)
         SessionPrefs.prefs(this).edit().putInt(SessionPrefs.PREF_PRESET, preset).apply()
+        activePeerId?.let { PeerPrefs.setPreset(this, it, preset) }
         link?.sendPreset(preset)
         val pq = SessionPrefs.presetQuality(preset)
         encoder?.setQuality(pq.bitrate, pq.fps, pq.maxLong)
@@ -750,11 +766,40 @@ class MirrorService : Service(), LinkCallbacks {
         pushSettings()
     }
 
+    private fun activePreset(): Int {
+        val id = activePeerId
+        return if (id != null) PeerPrefs.preset(this, id) else SessionPrefs.preset(this)
+    }
+
+    private fun applyStoredPreset(peerId: String) {
+        val preset = PeerPrefs.preset(this, peerId)
+        SessionPrefs.prefs(this).edit().putInt(SessionPrefs.PREF_PRESET, preset).apply()
+    }
+
+    private fun onLinkUp() {
+        SetupChecklist.markCaptureOk(this)
+        if (!connectedOnce) {
+            connectedOnce = true
+            SessionFeedback.pulse(this, SessionFeedback.Kind.CONNECT)
+            MirrorTileService.requestUpdate(this)
+        }
+    }
+
+    private fun recordSessionHistory() {
+        val id = activePeerId ?: peer?.id ?: return
+        val end = System.currentTimeMillis()
+        val start = sessionStartedAtMs
+        if (start > 0L) {
+            PeerPrefs.recordSessionEnd(this, id, start, end)
+        }
+        sessionStartedAtMs = 0L
+    }
+
     private fun pushSettings() {
         val lk = link ?: return
         lk.sendSettings(
             paused,
-            SessionPrefs.preset(this),
+            activePreset(),
             audioOnPc,
             SessionPrefs.keepAwake(this),
             SessionBridge.clipboardSync,
