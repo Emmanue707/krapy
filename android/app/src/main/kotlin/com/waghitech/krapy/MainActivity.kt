@@ -454,7 +454,12 @@ class MainActivity : Activity() {
 
     private fun isPlayStoreInstall(): Boolean {
         return try {
-            packageManager.getInstallSourceInfo(packageName).installingPackageName == "com.android.vending"
+            if (Build.VERSION.SDK_INT >= 30) {
+                packageManager.getInstallSourceInfo(packageName).installingPackageName == "com.android.vending"
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getInstallerPackageName(packageName) == "com.android.vending"
+            }
         } catch (_: Exception) {
             false
         }
