@@ -157,10 +157,12 @@ impl Store {
     }
 
     pub fn upsert(&mut self, device: PairedDevice) -> Result<()> {
-        if let Some(ref name) = device.alias {
-            if self.alias_taken(&device.id, name) {
-                anyhow::bail!("alias already in use: {name}");
-            }
+        if let Some(name) = device
+            .alias
+            .as_deref()
+            .filter(|name| self.alias_taken(&device.id, name))
+        {
+            anyhow::bail!("alias already in use: {name}");
         }
         if let Some(pos) = self.devices.iter().position(|d| d.id == device.id) {
             self.devices[pos] = device;
@@ -190,10 +192,8 @@ impl Store {
         let Some(id) = id else {
             return Ok(false);
         };
-        if let Some(ref name) = alias {
-            if self.alias_taken(&id, name) {
-                anyhow::bail!("alias already in use: {name}");
-            }
+        if let Some(name) = alias.as_deref().filter(|name| self.alias_taken(&id, name)) {
+            anyhow::bail!("alias already in use: {name}");
         }
         if let Some(d) = self.devices.iter_mut().find(|d| d.id == id) {
             d.alias = alias;

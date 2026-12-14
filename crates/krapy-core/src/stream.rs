@@ -15,14 +15,14 @@ pub fn bitrate_from_mbps(mbps: u32) -> Result<u32, String> {
 }
 
 pub fn check_fps(fps: u8) -> Result<(), String> {
-    if fps < MIN_FPS || fps > MAX_FPS {
+    if !(MIN_FPS..=MAX_FPS).contains(&fps) {
         return Err(format!("--fps must be {MIN_FPS}-{MAX_FPS}"));
     }
     Ok(())
 }
 
 pub fn check_max_size(max_size: u16) -> Result<(), String> {
-    if max_size < MIN_MAX_SIZE || max_size > MAX_MAX_SIZE {
+    if max_size < MIN_MAX_SIZE {
         return Err(format!(
             "--max-size must be {MIN_MAX_SIZE}-{MAX_MAX_SIZE} pixels"
         ));
