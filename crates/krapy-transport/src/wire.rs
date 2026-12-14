@@ -945,7 +945,12 @@ mod tests {
         assert_eq!(decode_control(&[0xff]), Err(WireError::UnknownType));
         assert_eq!(decode_control(&[0x21]), Err(WireError::Truncated));
         assert_eq!(decode_datagram_body(&[0x03]), Err(WireError::Truncated));
-        assert_eq!(decode_datagram_body(&[DG_PONG, 0; 14]), Err(WireError::BadLength));
+        let mut pong_bad_len = [0u8; 15];
+        pong_bad_len[0] = DG_PONG;
+        assert_eq!(
+            decode_datagram_body(&pong_bad_len),
+            Err(WireError::BadLength)
+        );
         assert_eq!(
             decode_datagram_body(&[DG_KEEPALIVE, 0]),
             Err(WireError::BadLength)
