@@ -163,20 +163,13 @@ class Link(
             return true
         } catch (e: Exception) {
             closeTransport()
-            lastError = describe(e, h, p)
+            lastError = LinkErrors.describe(e, h, p)
             return false
         }
     }
 
     private fun isLoopback(h: String): Boolean =
         h == "127.0.0.1" || h == "localhost" || h == "::1"
-
-    private fun describe(e: Exception, h: String, p: Int): String = when (e) {
-        is java.net.ConnectException -> "nothing listening at $h:$p (is krapy running on the PC? firewall?)"
-        is java.net.SocketTimeoutException -> "no answer from $h:$p (same Wi-Fi? firewall?)"
-        is java.net.NoRouteToHostException -> "no route to $h (different network?)"
-        else -> "${e.javaClass.simpleName}: ${e.message ?: "connect failed"}"
-    }
 
     fun sendFormat(width: Int, height: Int) {
         sendTcpSealed(Wire.encodeControl(Wire.Control.Format(width, height)))
