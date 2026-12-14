@@ -10,6 +10,7 @@ pub enum Wake {
     Pause(bool),
     Settings,
     Stats,
+    Reconnecting,
 }
 
 struct Inner {
@@ -18,6 +19,7 @@ struct Inner {
     proxy: Mutex<Option<EventLoopProxy<Wake>>>,
     settings: Mutex<crate::overlay::PhoneSettings>,
     stats: Mutex<crate::overlay::MenuStats>,
+    reconnecting: Mutex<bool>,
 }
 
 #[derive(Clone)]
@@ -40,8 +42,20 @@ impl FrameSource {
                 proxy: Mutex::new(None),
                 settings: Mutex::new(crate::overlay::PhoneSettings::default()),
                 stats: Mutex::new(crate::overlay::MenuStats::default()),
+                reconnecting: Mutex::new(false),
             }),
         }
+    }
+
+    pub fn set_reconnecting(&self, on: bool) {
+        if let Ok(mut g) = self.inner.reconnecting.lock() {
+            *g = on;
+        }
+        self.poke(Wake::Reconnecting);
+    }
+
+    pub fn reconnecting(&self) -> bool {
+        self.inner.reconnecting.lock().map(|g| *g).unwrap_or(false)
     }
 
     pub fn set_phone_settings(&self, s: crate::overlay::PhoneSettings) {
