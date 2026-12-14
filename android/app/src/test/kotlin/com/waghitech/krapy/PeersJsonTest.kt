@@ -25,6 +25,17 @@ class PeersJsonTest {
     }
 
     @Test
+    fun renameUpdatesName() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val secret = secretB64()
+        val raw =
+            """[{"id":"0123456789abcdef","name":"old","secret":"$secret","host":"10.0.0.1","port":27183,"lastSeen":0}]"""
+        ctx.getSharedPreferences("krapy_peers", 0).edit().putString("peers", raw).apply()
+        Peers(ctx).rename("0123456789abcdef", "new name")
+        assertEquals("new name", Peers(ctx).list().single().name)
+    }
+
+    @Test
     fun skipsBadRowsKeepsGood() {
         val ctx = RuntimeEnvironment.getApplication()
         val good =

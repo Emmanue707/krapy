@@ -68,6 +68,16 @@ class Peers(context: Context) {
         saveAll(all)
     }
 
+    fun rename(id: String, newName: String) {
+        val name = newName.trim().take(64)
+        if (name.isEmpty()) return
+        val all = list().toMutableList()
+        val idx = all.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        all[idx] = all[idx].copy(name = name)
+        saveAll(all)
+    }
+
     fun updateEndpoint(id: String, host: String, port: Int) {
         val all = list().toMutableList()
         val idx = all.indexOfFirst { it.id == id }
