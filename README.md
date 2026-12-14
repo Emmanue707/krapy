@@ -167,11 +167,15 @@ On the PC mirror window (`krapy connect`):
 While the phone reconnects, a banner reads **reconnecting...** in the window.
 Window size, position, fullscreen and on-top are saved per paired device.
 
-On the phone, the krapy home screen shows live stats and controls when mirroring:
-quality (Smooth / Balanced / Sharp), pause, rotate the PC window, sound on PC
-or phone, keep the screen awake, clipboard sync, and disconnect. The
-notification has the same quick actions. On the PC, `krapy connect` plays phone
-audio when the phone enables **Sound on PC** (`--no-audio` skips playback).
+On the phone, the home screen lists paired PCs with last-connected time. Each
+peer remembers its own quality preset; open the peer menu to rename or forget.
+A first-run checklist covers notifications, capture and accessibility. While
+mirroring, live stats and controls cover quality, pause, rotate the PC view,
+sound on PC or phone, keep awake, clipboard sync, and disconnect. The
+notification has the same quick actions. Optional auto-reconnect when the link
+drops; share diagnostics from the app; a Quick Settings tile opens krapy. On the
+PC, `krapy connect` plays phone audio when the phone enables **Sound on PC**
+(`--no-audio` skips playback).
 
 Touch and key input from the desktop need the krapy accessibility service
 turned on in the phone's settings. Viewing works without it.
