@@ -19,6 +19,11 @@ class SetupChecklistTest {
     }
 
     @Test
+    fun restrictedHintMentionsAccessibility() {
+        assertTrue(SetupChecklist.restrictedSettingsHint().contains("Accessibility"))
+    }
+
+    @Test
     fun markCaptureOkCompletesRow() {
         val ctx = RuntimeEnvironment.getApplication()
         SetupChecklist.markCaptureOk(ctx)
