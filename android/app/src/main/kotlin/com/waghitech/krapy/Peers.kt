@@ -43,10 +43,15 @@ class Peers(context: Context) {
 
     fun list(): List<Peer> {
         val raw = prefs.getString("peers", "[]") ?: "[]"
-        val arr = JSONArray(raw)
+        val arr = try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            return emptyList()
+        }
         val out = ArrayList<Peer>(arr.length())
         for (i in 0 until arr.length()) {
-            out.add(peerFromJson(arr.getJSONObject(i)))
+            val o = arr.optJSONObject(i) ?: continue
+            peerFromJson(o)?.let { out.add(it) }
         }
         return out
     }
@@ -97,16 +102,23 @@ class Peers(context: Context) {
             .put("port", p.port)
             .put("lastSeen", p.lastSeen)
 
-    private fun peerFromJson(o: JSONObject): Peer {
-        val secretB64 = o.getString("secret")
-        val secret = Base64.getDecoder().decode(secretB64)
-        return Peer(
-            id = o.getString("id"),
-            name = o.getString("name"),
-            secret = secret,
-            host = o.getString("host"),
-            port = o.getInt("port"),
-            lastSeen = o.getLong("lastSeen"),
-        )
+    private fun peerFromJson(o: JSONObject): Peer? {
+        return try {
+            val secretB64 = o.getString("secret")
+            val secret = Base64.getDecoder().decode(secretB64)
+            if (secret.size != 32) return null
+            val port = o.getInt("port")
+            if (port !in 1..65535) return null
+            Peer(
+                id = o.getString("id"),
+                name = o.getString("name"),
+                secret = secret,
+                host = o.getString("host"),
+                port = port,
+                lastSeen = o.getLong("lastSeen"),
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 }
