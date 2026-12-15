@@ -11,14 +11,16 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.text.method.ScrollingMovementMethod
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
-import android.util.TypedValue
+import android.text.method.ScrollingMovementMethod
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -27,69 +29,75 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.TextView
-import android.widget.Switch
 import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
 import android.widget.Toast
-import android.os.Handler
-import android.os.Looper
 import android.view.View.MeasureSpec
-import kotlin.math.max
+import kotlin.math.min
 
 class MainActivity : Activity() {
     private lateinit var peers: Peers
     private lateinit var listView: ListView
-    private lateinit var uriField: EditText
-    private lateinit var statusLine: TextView
-    private lateinit var remoteBlock: LinearLayout
-    private lateinit var pairedLabel: TextView
+    private lateinit var statusDot: View
+    private lateinit var statusTitle: TextView
+    private lateinit var statusSubtitle: TextView
+    private lateinit var primaryBtn: Button
+    private lateinit var mirroringRow: LinearLayout
+    private lateinit var reconnectBlock: LinearLayout
+    private lateinit var reconnectName: TextView
+    private lateinit var reconnectWhen: TextView
+    private lateinit var peersSection: LinearLayout
+    private lateinit var setupTip: LinearLayout
+    private lateinit var settingsPanel: LinearLayout
+    private lateinit var settingsToggle: LinearLayout
     private var peerRows: List<Peer> = emptyList()
     private var peerAdapter: PeerAdapter? = null
     private var pendingPeer: Peer? = null
     private var pendingHostOverride: String? = null
     private var pendingPortOverride: Int? = null
-    private var remoteHintText = "remote control needs accessibility (optional)"
     private var pendingResumeCapture = false
     private var resumedNow = false
     private var usbPromptBlock: LinearLayout? = null
-    private var connectedCard: LinearLayout? = null
-    private var connectedTitle: TextView? = null
-    private var connectedStats: TextView? = null
-    private var soundSwitch: Switch? = null
-    private var wakeSwitch: Switch? = null
-    private var clipSwitch: Switch? = null
     private var pauseButton: Button? = null
-    private var notifOffBlock: LinearLayout? = null
     private var notifPermissionAsked = false
     private var presetSmooth: Button? = null
     private var presetBalanced: Button? = null
     private var presetSharp: Button? = null
-    private var emptyCard: LinearLayout? = null
-    private var setupCard: LinearLayout? = null
     private var autoReconnectSwitch: Switch? = null
+    private var soundSwitch: Switch? = null
+    private var wakeSwitch: Switch? = null
+    private var clipSwitch: Switch? = null
+    private var settingsOpen = false
     private var wasMirroring = false
+    private var forceIdle = false
     private val tickHandler = Handler(Looper.getMainLooper())
     private val tickRunnable = object : Runnable {
         override fun run() {
-            if (resumedNow && SessionState.mirroring) {
-                refreshConnectedCard()
-                tickHandler.postDelayed(this, 1000)
+            if (resumedNow) {
+                refreshStatus()
+                if (SessionState.mirroring) {
+                    tickHandler.postDelayed(this, 1000)
+                }
             }
         }
     }
-    private val basePadH by lazy { dp(20) }
-    private val basePadTop by lazy { dp(16) }
-    private val basePadBottom by lazy { dp(20) }
+    private val padScreen by lazy { dp(24) }
+    private val padBlock by lazy { dp(16) }
+    private val maxContentW by lazy { dp(560) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         peers = Peers(this)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val content = buildContent()
+        val hWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
+            addView(content)
         }
         val scroll = ScrollView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -97,111 +105,327 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             isFillViewport = true
-            addView(content)
+            addView(hWrap)
         }
-        val root = scroll
         applyWindowInsets(scroll)
-        content.addView(TextView(this).apply {
-            text = getString(R.string.app_title)
-            textSize = 28f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(textPrimary())
-        })
-        content.addView(TextView(this).apply {
-            text = "${peers.phoneName()} · ${peers.phoneId()}"
-            textSize = 13f
-            setTextColor(textSecondary())
-            setPadding(0, dp(4), 0, dp(12))
-        })
-        statusLine = TextView(this).apply {
-            textSize = 14f
-            setTextColor(textSecondary())
-            setPadding(0, 0, 0, dp(16))
+        setContentView(scroll)
+        restoreCapturePending(savedInstanceState)
+        maybeShowLastCrash()
+        refreshStatus()
+        listView.onItemClickListener = AdapterView.OnItemClickListener { _, _, pos, _ ->
+            val row = peersForList()
+            if (pos in row.indices) startMirroring(row[pos])
         }
-        content.addView(statusLine)
-        setupCard = buildSetupCard().also { content.addView(it) }
-        connectedCard = buildConnectedCard().also { content.addView(it) }
-        emptyCard = buildEmptyCard().also { content.addView(it) }
-        remoteBlock = LinearLayout(this).apply {
+        refreshList()
+        refreshSetupTip()
+        handleViewIntent(intent)
+        maybeMirrorLastPeer(intent)
+    }
+
+    private fun buildContent(): LinearLayout {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        col.post {
+            val w = resources.displayMetrics.widthPixels
+            col.layoutParams = (col.layoutParams as LinearLayout.LayoutParams).apply {
+                width = min(maxContentW, w - padScreen * 2)
+            }
+        }
+        col.addView(headerBlock())
+        col.addView(statusCard().apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = padBlock
+        })
+        reconnectBlock = buildReconnectBlock()
+        col.addView(reconnectBlock)
+        peersSection = buildPeersSection()
+        col.addView(peersSection)
+        setupTip = buildSetupTip()
+        col.addView(setupTip)
+        primaryBtn = primaryButton(getString(R.string.action_scan_connect)) { onPrimaryAction() }
+        col.addView(primaryBtn.apply {
+            contentDescription = getString(R.string.cd_scan_qr)
+            (layoutParams as LinearLayout.LayoutParams).topMargin = padBlock
+        })
+        mirroringRow = buildMirroringRow()
+        col.addView(mirroringRow)
+        col.addView(pasteLink().apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
+        })
+        val settings = buildSettings()
+        col.addView(settings)
+        col.setPadding(padScreen, padScreen, padScreen, padScreen)
+        return col
+    }
+
+    private fun headerBlock(): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.app_title)
+                textSize = 25f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(getColor(R.color.text_primary))
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.app_subtitle)
+                textSize = 14f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, 0)
+            })
+        }
+
+    private fun statusCard(): LinearLayout {
+        val card = cardShell()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        statusDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply {
+                marginEnd = dp(12)
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(getColor(R.color.text_secondary))
+            }
+            contentDescription = getString(R.string.cd_status_dot)
+        }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        statusTitle = TextView(this).apply {
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.text_primary))
+        }
+        statusSubtitle = TextView(this).apply {
+            textSize = 14f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, 0)
+        }
+        texts.addView(statusTitle)
+        texts.addView(statusSubtitle)
+        row.addView(statusDot)
+        row.addView(texts)
+        card.addView(row)
+        return card
+    }
+
+    private fun buildSetupTip(): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = cardBg()
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = padBlock }
+        }
+
+    private fun usbPlaceholder(): LinearLayout =
+        LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        content.addView(remoteBlock)
-        pairedLabel = TextView(this).apply {
-            text = getString(R.string.paired_section)
-            textSize = 12f
+
+    private fun buildReconnectBlock(): LinearLayout {
+        val card = cardShell()
+        card.addView(TextView(this).apply {
+            text = getString(R.string.reconnect_title)
+            textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(textSecondary())
-            setPadding(0, dp(8), 0, dp(4))
+            setTextColor(getColor(R.color.text_secondary))
+        })
+        reconnectName = TextView(this).apply {
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(0, dp(4), 0, 0)
         }
-        content.addView(pairedLabel)
+        reconnectWhen = TextView(this).apply {
+            textSize = 13f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(12))
+        }
+        card.addView(reconnectName)
+        card.addView(reconnectWhen)
+        card.addView(secondaryButton(getString(R.string.action_connect)) {
+            lastUsedPeer()?.let { startMirroring(it) }
+        })
+        card.visibility = View.GONE
+        card.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = padBlock }
+        return card
+    }
+
+    private fun buildPeersSection(): LinearLayout {
+        val block = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = padBlock }
+        }
+        block.addView(TextView(this).apply {
+            text = getString(R.string.your_pcs)
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, 0, 0, dp(8))
+        })
+        val listCard = cardShell()
         listView = object : ListView(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val expand = MeasureSpec.makeMeasureSpec(1 shl 20, MeasureSpec.AT_MOST)
                 super.onMeasure(widthMeasureSpec, expand)
             }
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
+            divider = null
             isNestedScrollingEnabled = false
+            setPadding(0, 0, 0, 0)
         }
-        content.addView(listView)
-        content.addView(primaryButton(getString(R.string.scan_qr)) { startScan() }.apply {
-            contentDescription = getString(R.string.cd_scan_qr)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(12) }
-        })
-        uriField = EditText(this).apply {
-            hint = getString(R.string.pair_uri_hint)
-            setSingleLine()
-            minHeight = dp(48)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(12) }
-        }
-        content.addView(uriField)
-        content.addView(primaryButton(getString(R.string.pair_manual)) { pairFromField() }.apply {
-            contentDescription = getString(R.string.cd_pair_from_field)
+        listCard.addView(listView)
+        block.addView(listCard)
+        return block
+    }
+
+    private fun buildMirroringRow(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) }
-        })
-        autoReconnectSwitch = toggleRow(content, "Auto-reconnect") { on ->
-            SessionPrefs.prefs(this).edit().putBoolean(SessionPrefs.PREF_AUTO_RECONNECT, on).apply()
-        }.also { sw ->
-            sw.isChecked = SessionPrefs.autoReconnect(this)
-            sw.layoutParams = (sw.layoutParams as LinearLayout.LayoutParams).apply {
-                topMargin = dp(12)
+        }
+        pauseButton = secondaryButton(getString(R.string.action_pause)) {
+            startService(Intent(this, MirrorService::class.java).setAction(MirrorService.ACTION_TOGGLE_PAUSE))
+        }.apply {
+            contentDescription = getString(R.string.cd_pause)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        row.addView(pauseButton)
+        row.addView(secondaryButton(getString(R.string.action_rotate_pc)) {
+            startService(Intent(this, MirrorService::class.java).setAction(MirrorService.ACTION_ROTATE))
+        }.apply {
+            contentDescription = getString(R.string.cd_rotate_pc)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8)
             }
+        })
+        return row
+    }
+
+    private fun pasteLink(): TextView =
+        TextView(this).apply {
+            text = getString(R.string.paste_link)
+            textSize = 14f
+            setTextColor(accentColor())
+            minHeight = dp(48)
+            gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { showPasteDialog() }
         }
-        content.addView(secondaryButton(getString(R.string.share_diagnostics)) { shareDiagnostics() }.apply {
+
+    private fun buildSettings(): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = padBlock }
+        }
+        settingsToggle = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setOnClickListener {
+                settingsOpen = !settingsOpen
+                settingsPanel.visibility = if (settingsOpen) View.VISIBLE else View.GONE
+                (getChildAt(1) as TextView).text = if (settingsOpen) "▾" else "▸"
+            }
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.settings)
+                textSize = 16f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(getColor(R.color.text_primary))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "▸"
+                textSize = 16f
+                setTextColor(getColor(R.color.text_secondary))
+            })
+        }
+        settingsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(8), 0, 0)
+        }
+        autoReconnectSwitch = toggleRow(settingsPanel, getString(R.string.setting_auto_reconnect)) { on ->
+            SessionPrefs.prefs(this).edit().putBoolean(SessionPrefs.PREF_AUTO_RECONNECT, on).apply()
+        }.also { it.isChecked = SessionPrefs.autoReconnect(this) }
+        settingsPanel.addView(TextView(this).apply {
+            text = getString(R.string.setting_quality)
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        presetSmooth = presetChip(presetRow, getString(R.string.preset_smooth), SessionPrefs.PRESET_SMOOTH, R.string.cd_preset_smooth)
+        presetBalanced = presetChip(presetRow, getString(R.string.preset_balanced), SessionPrefs.PRESET_BALANCED, R.string.cd_preset_balanced)
+        presetSharp = presetChip(presetRow, getString(R.string.preset_sharp), SessionPrefs.PRESET_SHARP, R.string.cd_preset_sharp)
+        settingsPanel.addView(presetRow)
+        soundSwitch = toggleRow(settingsPanel, getString(R.string.setting_sound_pc)) { on ->
+            onSoundPcToggled(on)
+        }
+        wakeSwitch = toggleRow(settingsPanel, getString(R.string.setting_keep_awake)) { on ->
+            SessionPrefs.prefs(this).edit().putBoolean(SessionPrefs.PREF_KEEP_AWAKE, on).apply()
+            sendServiceBool(MirrorService.ACTION_WAKE, on)
+        }
+        clipSwitch = toggleRow(settingsPanel, getString(R.string.setting_clipboard)) { on ->
+            SessionPrefs.prefs(this).edit().putBoolean(SessionPrefs.PREF_CLIPBOARD, on).apply()
+            sendServiceBool(MirrorService.ACTION_CLIPBOARD, on)
+        }
+        settingsPanel.addView(secondaryButton(getString(R.string.setting_remote_control)) {
+            onEnableRemoteControlClicked()
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) }
         })
-        setContentView(root)
-        restoreCapturePending(savedInstanceState)
-        maybeShowLastCrash()
-        refreshRemoteBlock()
-        refreshStatus()
-        listView.onItemClickListener = AdapterView.OnItemClickListener { _, _, pos, _ ->
-            startMirroring(peerRows[pos])
-        }
-        listView.onItemLongClickListener = AdapterView.OnItemLongClickListener { _, _, pos, _ ->
-            peerContextMenu(peerRows[pos])
-            true
-        }
-        refreshList()
-        refreshSetupCard()
-        handleViewIntent(intent)
-        maybeMirrorLastPeer(intent)
+        settingsPanel.addView(secondaryButton(getString(R.string.setting_share_diagnostics)) {
+            shareDiagnostics()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        })
+        settingsPanel.addView(TextView(this).apply {
+            text = getString(R.string.version_label, versionName())
+            textSize = 13f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(12), 0, 0)
+        })
+        soundSwitch?.isChecked = SessionPrefs.soundOnPc(this)
+        wakeSwitch?.isChecked = SessionPrefs.keepAwake(this)
+        clipSwitch?.isChecked = SessionPrefs.clipboardSync(this)
+        updatePresetHighlight(SessionPrefs.preset(this))
+        wrap.addView(settingsToggle)
+        wrap.addView(settingsPanel)
+        return wrap
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -234,19 +458,11 @@ class MainActivity : Activity() {
         if (prefs.getBoolean(PREF_SENT_TO_APP_INFO, false)) {
             prefs.edit().putBoolean(PREF_SENT_TO_APP_INFO, false).apply()
             if (!InputService.InputBridge.enabled()) {
-                remoteHintText = "turn on krapy"
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }
-        if (::remoteBlock.isInitialized) {
-            refreshRemoteBlock()
-        }
-        if (::statusLine.isInitialized) {
-            refreshStatus()
-        }
-        if (::listView.isInitialized) {
-            refreshList()
-        }
+        refreshStatus()
+        refreshList()
         if (pendingResumeCapture) {
             pendingResumeCapture = false
             val peer = pendingPeer
@@ -254,11 +470,10 @@ class MainActivity : Activity() {
                 beginCapture(peer, pendingHostOverride, pendingPortOverride)
             }
         }
-        refreshConnectedVisibility()
         if (SessionState.mirroring) {
             tickHandler.post(tickRunnable)
         }
-        refreshSetupCard()
+        refreshSetupTip()
         maybeMirrorLastPeer(intent)
     }
 
@@ -282,7 +497,7 @@ class MainActivity : Activity() {
         try {
             if (requestCode == REQ_SCAN && resultCode == RESULT_OK) {
                 val uri = data?.getStringExtra("uri")
-                if (uri != null) pairUri(uri) else Toast.makeText(this, "no uri", Toast.LENGTH_SHORT).show()
+                if (uri != null) pairUri(uri) else Toast.makeText(this, getString(R.string.no_uri), Toast.LENGTH_SHORT).show()
             }
             if (requestCode == REQ_CAPTURE) {
                 val peer = pendingPeer
@@ -290,7 +505,7 @@ class MainActivity : Activity() {
                 if (peer == null) return
                 if (resultCode != RESULT_OK || data == null) {
                     clearUsbPrompt()
-                    statusLine.text = UserMessages.captureDenied()
+                    applyStatusError(UserMessages.captureDenied())
                     Toast.makeText(this, UserMessages.captureDenied(), Toast.LENGTH_LONG).show()
                     return
                 }
@@ -305,11 +520,12 @@ class MainActivity : Activity() {
                 pendingHostOverride = null
                 pendingPortOverride = null
                 clearUsbPrompt()
+                forceIdle = false
                 refreshStatus()
             }
         } catch (t: Throwable) {
             CrashLog.record(this, t, "onActivityResult")
-            Toast.makeText(this, t.message ?: "capture failed", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.status_error_generic), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -328,14 +544,21 @@ class MainActivity : Activity() {
             if (!ok) {
                 sw?.isChecked = false
                 SessionPrefs.prefs(this).edit().putBoolean(SessionPrefs.PREF_SOUND_PC, false).apply()
-                Toast.makeText(
-                    this,
-                    "mic permission is needed to send sound to the PC",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                Toast.makeText(this, getString(R.string.mic_denied), Toast.LENGTH_SHORT).show()
             } else if (sw?.isChecked == true) {
                 sendServiceBool(MirrorService.ACTION_SOUND_PC, true)
             }
+        }
+    }
+
+    private fun onPrimaryAction() {
+        if (SessionState.mirroring || pendingPeer != null || MirrorService.activePeerName != null) {
+            forceIdle = true
+            stopMirrorService()
+            pendingPeer = null
+            refreshStatus()
+        } else {
+            startScan()
         }
     }
 
@@ -343,8 +566,40 @@ class MainActivity : Activity() {
         startActivityForResult(Intent(this, ScanActivity::class.java), REQ_SCAN)
     }
 
-    private fun pairFromField() {
-        pairUri(uriField.text.toString())
+    private fun showPasteDialog() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.paste_link_hint)
+            setSingleLine()
+            minHeight = dp(48)
+        }
+        val error = TextView(this).apply {
+            textSize = 13f
+            setTextColor(getColor(R.color.error))
+            visibility = View.GONE
+            setPadding(0, dp(4), 0, 0)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(input)
+            addView(error)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.paste_link_title))
+            .setView(box)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val text = input.text.toString().trim().lineSequence().first().trim()
+                if (text.isEmpty()) return@setPositiveButton
+                try {
+                    Pairing.validateAny(text)
+                    pairUri(text)
+                } catch (e: PairingException) {
+                    error.text = UserMessages.pairingError(e.message ?: "")
+                    error.visibility = View.VISIBLE
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun handleViewIntent(intent: Intent?) {
@@ -364,7 +619,7 @@ class MainActivity : Activity() {
             if (peer == null) {
                 Toast.makeText(
                     this,
-                    "this PC isn't paired yet, run krapy connect --usb again",
+                    UserMessages.pairingError("pair again"),
                     Toast.LENGTH_LONG,
                 ).show()
                 return
@@ -378,13 +633,14 @@ class MainActivity : Activity() {
                 pendingPeer = peer
                 pendingHostOverride = data.host
                 pendingPortOverride = data.port
+                forceIdle = false
                 startWhenResumed()
             }
         } catch (e: PairingException) {
             Toast.makeText(this, UserMessages.pairingError(e.message ?: "invalid link"), Toast.LENGTH_LONG).show()
         } catch (t: Throwable) {
             CrashLog.record(this, t, "connectUri")
-            Toast.makeText(this, t.message ?: "connect failed", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.status_error_generic), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -393,50 +649,62 @@ class MainActivity : Activity() {
             val data = Pairing.parse(raw)
             val peer = peers.fromPairing(data)
             peers.upsert(peer)
-            uriField.setText("")
             refreshList()
-            statusLine.text = "connecting to ${data.desktopName}…"
-            Toast.makeText(this, "paired ${data.desktopName}", Toast.LENGTH_SHORT).show()
+            forceIdle = false
+            Toast.makeText(this, getString(R.string.paired_toast, data.desktopName), Toast.LENGTH_SHORT).show()
             if (MirrorService.activePeerName != null) {
                 stopMirrorService()
             }
             pendingPeer = peer
             pendingHostOverride = null
             pendingPortOverride = null
+            refreshStatus()
             startWhenResumed()
         } catch (e: PairingException) {
             Toast.makeText(this, UserMessages.pairingError(e.message ?: "invalid link"), Toast.LENGTH_LONG).show()
         } catch (t: Throwable) {
             CrashLog.record(this, t, "pairUri")
-            Toast.makeText(this, t.message ?: "pair failed", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.status_error_generic), Toast.LENGTH_LONG).show()
         }
     }
 
     private fun refreshList() {
         peerRows = peers.list()
-        val empty = peerRows.isEmpty()
-        emptyCard?.visibility = if (empty) View.VISIBLE else View.GONE
-        pairedLabel.visibility = if (empty) View.GONE else View.VISIBLE
-        listView.visibility = if (empty) View.GONE else View.VISIBLE
+        refreshReconnectBlock()
+        val showPeers = shouldShowPeersList()
+        peersSection.visibility = if (showPeers && peerRows.isNotEmpty()) View.VISIBLE else View.GONE
+        val listPeers = peersForList()
         val adapter = peerAdapter
         if (adapter == null) {
-            peerAdapter = PeerAdapter(this, peerRows, textPrimary(), textSecondary()).also { listView.adapter = it }
+            peerAdapter = PeerAdapter(
+                this,
+                listPeers,
+                getColor(R.color.text_primary),
+                getColor(R.color.text_secondary),
+            ) { peerContextMenu(it) }.also { listView.adapter = it }
         } else {
-            adapter.update(peerRows)
+            adapter.update(listPeers)
         }
         refreshStatus()
     }
 
     private fun refreshStatus() {
-        val mirroring = MirrorService.activePeerName
-        val base = when {
-            SessionState.mirroring && mirroring != null -> "connected"
-            mirroring != null -> "mirroring to $mirroring"
-            peerRows.isNotEmpty() -> "paired (${peerRows.size} desktop${if (peerRows.size == 1) "" else "s"})"
-            else -> getString(R.string.status_idle)
+        if (forceIdle) {
+            applyIdleStatus()
+            updateActionRow()
+            return
         }
-        val problem = MirrorService.lastProblem?.let { UserMessages.connectProblem(it) }
-        statusLine.text = if (problem != null) "$base\n$problem" else base
+        val problem = MirrorService.lastProblem
+        val peerName = statusPeerName()
+        when {
+            problem != null && !SessionState.mirroring && pendingPeer == null -> applyStatusError(
+                UserMessages.connectProblem(problem).lineSequence().first(),
+            )
+            MirrorService.isReconnecting && peerName != null -> applyReconnecting(peerName)
+            SessionState.mirroring && peerName != null -> applyMirroring(peerName)
+            pendingPeer != null || pendingResumeCapture -> applyConnecting(peerName ?: pendingPeer?.name ?: "PC")
+            else -> applyIdleStatus()
+        }
         val mirroringNow = SessionState.mirroring
         if (mirroringNow != wasMirroring) {
             if (mirroringNow) {
@@ -446,7 +714,121 @@ class MainActivity : Activity() {
             }
             wasMirroring = mirroringNow
         }
-        refreshConnectedVisibility()
+        if (!SessionState.mirroring && !forceIdle && MirrorService.activePeerName == null) {
+            forceIdle = false
+        }
+        updateActionRow()
+        refreshReconnectBlock()
+    }
+
+    private fun statusPeerName(): String? {
+        val snap = SessionState.snap
+        if (snap.peerName.isNotEmpty()) return snap.peerName
+        return MirrorService.activePeerName ?: pendingPeer?.name
+    }
+
+    private fun applyIdleStatus() {
+        setStatusDot(getColor(R.color.text_secondary), getString(R.string.status_not_connected))
+        statusTitle.text = getString(R.string.status_not_connected)
+        statusSubtitle.text = getString(R.string.status_idle_hint)
+        statusSubtitle.visibility = View.VISIBLE
+    }
+
+    private fun applyConnecting(name: String) {
+        setStatusDot(getColor(R.color.warning), getString(R.string.status_connecting, name))
+        statusTitle.text = getString(R.string.status_connecting, name)
+        statusSubtitle.visibility = View.GONE
+    }
+
+    private fun applyMirroring(name: String) {
+        setStatusDot(getColor(R.color.success), getString(R.string.status_mirroring, name))
+        statusTitle.text = getString(R.string.status_mirroring, name)
+        statusSubtitle.text = getString(R.string.status_mirroring_hint)
+        statusSubtitle.visibility = View.VISIBLE
+        val snap = SessionState.snap
+        pauseButton?.text = if (snap.paused) getString(R.string.action_resume) else getString(R.string.action_pause)
+        val sound = SessionState.audioOnPc
+        if (soundSwitch?.isChecked != sound) soundSwitch?.isChecked = sound
+        clipSwitch?.isChecked = SessionBridge.clipboardSync
+    }
+
+    private fun applyReconnecting(name: String) {
+        setStatusDot(getColor(R.color.warning), getString(R.string.status_reconnecting, name))
+        statusTitle.text = getString(R.string.status_reconnecting, name)
+        statusSubtitle.visibility = View.GONE
+    }
+
+    private fun applyStatusError(msg: String) {
+        setStatusDot(getColor(R.color.error), msg)
+        statusTitle.text = msg
+        statusSubtitle.visibility = View.GONE
+    }
+
+    private fun setStatusDot(color: Int, stateLabel: String) {
+        (statusDot.background as? GradientDrawable)?.setColor(color)
+        statusDot.contentDescription = "${getString(R.string.cd_status_dot)}: $stateLabel"
+    }
+
+    private fun updateActionRow() {
+        val active = !forceIdle && (SessionState.mirroring || pendingPeer != null ||
+            MirrorService.activePeerName != null || MirrorService.isReconnecting)
+        if (active) {
+            primaryBtn.text = getString(R.string.action_stop_mirroring)
+            primaryBtn.contentDescription = getString(R.string.cd_disconnect)
+            stylePrimaryButton(primaryBtn, getColor(R.color.error), getColor(R.color.on_accent))
+            mirroringRow.visibility = if (SessionState.mirroring) View.VISIBLE else View.GONE
+        } else {
+            primaryBtn.text = getString(R.string.action_scan_connect)
+            primaryBtn.contentDescription = getString(R.string.cd_scan_qr)
+            stylePrimaryButton(primaryBtn, accentColor(), getColor(R.color.on_accent))
+            mirroringRow.visibility = View.GONE
+        }
+    }
+
+    private fun refreshReconnectBlock() {
+        val peer = lastUsedPeer()
+        val show = !SessionState.mirroring && !forceIdle && peer != null &&
+            peerRows.isNotEmpty() && usedBefore(peer)
+        if (!show) {
+            reconnectBlock.visibility = View.GONE
+            return
+        }
+        reconnectBlock.visibility = View.VISIBLE
+        reconnectName.text = peer!!.name
+        val at = PeerPrefs.lastConnectedAtMs(this, peer.id)
+        reconnectWhen.text = if (at > 0L) {
+            getString(R.string.last_used_time, PmTime.formatEpochMs(at) + " PGT")
+        } else {
+            ""
+        }
+    }
+
+    private fun usedBefore(peer: Peer): Boolean =
+        PeerPrefs.lastConnectedAtMs(this, peer.id) > 0L ||
+            LastMirror.peerId(this) == peer.id
+
+    private fun lastUsedPeer(): Peer? {
+        val all = peers.list()
+        if (all.isEmpty()) return null
+        val id = LastMirror.peerId(this)
+        if (id != null) {
+            all.firstOrNull { it.id == id }?.let { return it }
+        }
+        return all.maxByOrNull { PeerPrefs.lastConnectedAtMs(this, it.id) }
+    }
+
+    private fun shouldShowPeersList(): Boolean {
+        if (peerRows.isEmpty()) return false
+        if (peerRows.size >= 2) return true
+        val only = peerRows.first()
+        val showReconnect = reconnectBlock.visibility == View.VISIBLE
+        return !(peerRows.size == 1 && showReconnect && lastUsedPeer()?.id == only.id)
+    }
+
+    private fun peersForList(): List<Peer> {
+        if (peerRows.size < 2) return peerRows
+        val last = lastUsedPeer()
+        return if (last != null) peerRows.filter { it.id != last.id } else peerRows
     }
 
     private fun uiPrefs() = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
@@ -464,44 +846,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun refreshRemoteBlock() {
-        remoteBlock.removeAllViews()
-        if (InputService.InputBridge.enabled()) {
-            remoteBlock.visibility = View.GONE
-            return
-        }
-        remoteBlock.visibility = View.VISIBLE
-        remoteBlock.addView(TextView(this).apply {
-            text = remoteHintText
-            textSize = 13f
-            setTextColor(textSecondary())
-            setPadding(0, 0, 0, dp(8))
-        })
-        remoteBlock.addView(secondaryButton("enable remote control") {
-            onEnableRemoteControlClicked()
-        })
-        remoteBlock.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(16),
-            )
-        })
-    }
-
     private fun onEnableRemoteControlClicked() {
         if (Build.VERSION.SDK_INT < 33 || isPlayStoreInstall()) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             return
         }
-        val message =
-            "1. Settings > Apps > krapy (we open it for you).\n" +
-            "2. Tap the ⋮ menu (top right) > Allow restricted settings, then confirm with your PIN or fingerprint.\n" +
-            "3. Come back here and we open Accessibility: krapy > turn on.\n\n" +
-            "Mirroring works without this."
         AlertDialog.Builder(this)
-            .setTitle("Allow remote control")
-            .setMessage(message)
-            .setPositiveButton("Continue") { _, _ ->
+            .setTitle(getString(R.string.remote_control_title))
+            .setMessage(getString(R.string.remote_control_message))
+            .setPositiveButton(getString(R.string.action_continue)) { _, _ ->
                 uiPrefs().edit().putBoolean(PREF_SENT_TO_APP_INFO, true).apply()
                 startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -509,7 +862,7 @@ class MainActivity : Activity() {
                     },
                 )
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(getString(R.string.action_cancel), null)
             .show()
     }
 
@@ -522,10 +875,11 @@ class MainActivity : Activity() {
             val preset = PeerPrefs.preset(this, peer.id)
             SessionPrefs.prefs(this).edit().putInt(SessionPrefs.PREF_PRESET, preset).apply()
             updatePresetHighlight(preset)
+            forceIdle = false
             beginCapture(peer, hostOverride, portOverride)
         } catch (t: Throwable) {
             CrashLog.record(this, t, "startMirroring")
-            Toast.makeText(this, t.message ?: "mirror failed", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.status_error_generic), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -534,35 +888,34 @@ class MainActivity : Activity() {
         pendingHostOverride = host
         pendingPortOverride = port
         clearUsbPrompt()
-        val block = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(8))
-        }
-        block.addView(TextView(this).apply {
-            text = "${peer.name} wants to mirror over USB"
-            textSize = 14f
-            setTextColor(textPrimary())
+        val card = cardShell()
+        card.addView(TextView(this).apply {
+            text = getString(R.string.usb_prompt_title, peer.name)
+            textSize = 16f
+            setTextColor(getColor(R.color.text_primary))
         })
-        block.addView(primaryButton("Start") {
+        card.addView(primaryButton(getString(R.string.usb_prompt_start)) {
             beginCapture(peer, host, port)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8) }
+            ).apply { topMargin = dp(12) }
         })
-        usbPromptBlock = block
-        (statusLine.parent as? ViewGroup)?.let { parent ->
-            val idx = parent.indexOfChild(statusLine)
-            parent.addView(block, idx + 1)
-        }
-        statusLine.text = "${peer.name} wants to mirror over USB"
+        usbPromptBlock = card
+        val parent = setupTip.parent as ViewGroup
+        val idx = parent.indexOfChild(setupTip)
+        parent.addView(card, idx + 1, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = padBlock })
+        applyConnecting(peer.name)
         if (autoStart) startWhenResumed()
     }
 
-    // starting the capture dialog before the activity is resumed gets dropped on some phones
     private fun startWhenResumed() {
         val peer = pendingPeer ?: return
+        refreshStatus()
         if (resumedNow) {
             pendingResumeCapture = false
             beginCapture(peer, pendingHostOverride, pendingPortOverride)
@@ -582,33 +935,6 @@ class MainActivity : Activity() {
         startService(Intent(this, MirrorService::class.java).setAction(MirrorService.ACTION_DISCONNECT))
     }
 
-    private fun buildEmptyCard(): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(0, 0, 0, dp(12))
-            addView(TextView(this@MainActivity).apply {
-                text = getString(R.string.empty_title)
-                textSize = 18f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(textPrimary())
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = getString(R.string.empty_body)
-                textSize = 14f
-                setTextColor(textSecondary())
-                setPadding(0, dp(8), 0, dp(12))
-            })
-            addView(primaryButton(getString(R.string.scan_qr)) { startScan() }.apply {
-                contentDescription = getString(R.string.cd_scan_qr)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                )
-            })
-        }
-    }
-
     private fun restoreCapturePending(savedInstanceState: Bundle?) {
         val pending = CapturePending.read(savedInstanceState) ?: return
         pendingPeer = peers.list().firstOrNull { it.id == pending.peerId }
@@ -617,126 +943,17 @@ class MainActivity : Activity() {
         pendingResumeCapture = pending.resumeWhenReady
     }
 
-    private fun buildConnectedCard(): LinearLayout {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            background = GradientDrawable().apply {
-                setStroke(dp(1), getColor(R.color.card_stroke))
-                cornerRadius = dp(8).toFloat()
-                setColor(getColor(R.color.card_fill))
-            }
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(12) }
-        }
-        connectedTitle = TextView(this).apply {
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(textPrimary())
-        }
-        card.addView(connectedTitle)
-        connectedStats = TextView(this).apply {
-            textSize = 13f
-            setTextColor(textSecondary())
-            setPadding(0, dp(4), 0, dp(8))
-        }
-        card.addView(connectedStats)
-        notifOffBlock = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(0, dp(4), 0, dp(8))
-        }
-        notifOffBlock?.addView(TextView(this).apply {
-            text =
-                "Notifications are off, so pause and disconnect are only here. Turn on"
-            textSize = 13f
-            setTextColor(textSecondary())
-        })
-        notifOffBlock?.addView(secondaryButton("Turn on") {
-            startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                },
-            )
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(4) }
-        })
-        card.addView(notifOffBlock)
-        card.addView(labelRow("Quality"))
-        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        presetSmooth = presetChip(presetRow, "Smooth", SessionPrefs.PRESET_SMOOTH, R.string.cd_preset_smooth)
-        presetBalanced = presetChip(presetRow, "Balanced", SessionPrefs.PRESET_BALANCED, R.string.cd_preset_balanced)
-        presetSharp = presetChip(presetRow, "Sharp", SessionPrefs.PRESET_SHARP, R.string.cd_preset_sharp)
-        card.addView(presetRow)
-        soundSwitch = toggleRow(card, "Sound on PC") { on ->
-            onSoundPcToggled(on)
-        }
-        wakeSwitch = toggleRow(card, "Keep screen awake") { on ->
-            SessionPrefs.prefs(this).edit().putBoolean(SessionPrefs.PREF_KEEP_AWAKE, on).apply()
-            sendServiceBool(MirrorService.ACTION_WAKE, on)
-        }
-        clipSwitch = toggleRow(card, "Sync clipboard") { on ->
-            SessionPrefs.prefs(this).edit().putBoolean(SessionPrefs.PREF_CLIPBOARD, on).apply()
-            sendServiceBool(MirrorService.ACTION_CLIPBOARD, on)
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, 0)
-        }
-        pauseButton = secondaryButton("Pause") {
-            startService(Intent(this, MirrorService::class.java).setAction(MirrorService.ACTION_TOGGLE_PAUSE))
-        }.apply {
-            contentDescription = getString(R.string.cd_pause)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        row.addView(pauseButton)
-        row.addView(secondaryButton("Rotate PC") {
-            startService(Intent(this, MirrorService::class.java).setAction(MirrorService.ACTION_ROTATE))
-        }.apply {
-            contentDescription = getString(R.string.cd_rotate_pc)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(8)
-            }
-        })
-        card.addView(row)
-        card.addView(primaryButton("Disconnect") { stopMirrorService() }.apply {
-            contentDescription = getString(R.string.cd_disconnect)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8) }
-        })
-        soundSwitch?.isChecked = SessionPrefs.soundOnPc(this)
-        wakeSwitch?.isChecked = SessionPrefs.keepAwake(this)
-        clipSwitch?.isChecked = SessionPrefs.clipboardSync(this)
-        updatePresetHighlight(SessionPrefs.preset(this))
-        return card
-    }
-
-    private fun labelRow(text: String): TextView =
-        TextView(this).apply {
-            this.text = text
-            textSize = 12f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(textSecondary())
-            setPadding(0, dp(4), 0, dp(4))
-        }
-
     private fun toggleRow(parent: LinearLayout, label: String, on: (Boolean) -> Unit): Switch {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(2), 0, dp(2))
+            minimumHeight = dp(48)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
         }
         row.addView(TextView(this).apply {
             text = label
-            textSize = 14f
-            setTextColor(textPrimary())
+            textSize = 15f
+            setTextColor(getColor(R.color.text_primary))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         val sw = Switch(this).apply {
@@ -809,25 +1026,6 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun refreshConnectedVisibility() {
-        val show = SessionState.mirroring && MirrorService.activePeerName != null
-        connectedCard?.visibility = if (show) View.VISIBLE else View.GONE
-        if (show) refreshConnectedCard()
-    }
-
-    private fun refreshConnectedCard() {
-        val snap = SessionState.snap
-        val name = snap.peerName.ifEmpty { MirrorService.activePeerName ?: "desktop" }
-        connectedTitle?.text = getString(R.string.mirroring_to, name)
-        connectedStats?.text = "${snap.transport} · ${SessionState.statsLine(snap)}"
-        pauseButton?.text = if (snap.paused) "Resume" else "Pause"
-        val sound = SessionState.audioOnPc
-        if (soundSwitch?.isChecked != sound) soundSwitch?.isChecked = sound
-        clipSwitch?.isChecked = SessionBridge.clipboardSync
-        notifOffBlock?.visibility =
-            if (MirrorService.sessionNotificationsVisible(this)) View.GONE else View.VISIBLE
-    }
-
     private fun beginCapture(
         peer: Peer,
         hostOverride: String? = null,
@@ -837,6 +1035,7 @@ class MainActivity : Activity() {
             pendingPeer = peer
             pendingHostOverride = hostOverride
             pendingPortOverride = portOverride
+            refreshStatus()
             if (Build.VERSION.SDK_INT >= 33 && !notifPermissionAsked) {
                 notifPermissionAsked = true
                 if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -850,7 +1049,7 @@ class MainActivity : Activity() {
             startActivityForResult(mgr.createScreenCaptureIntent(), REQ_CAPTURE)
         } catch (t: Throwable) {
             CrashLog.record(this, t, "beginCapture")
-            Toast.makeText(this, t.message ?: "capture failed", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.status_error_generic), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -865,19 +1064,17 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             maxHeight = dp(280)
         }
-        val wrap = android.widget.ScrollView(this).apply {
-            addView(scroll)
-        }
+        val wrap = ScrollView(this).apply { addView(scroll) }
         AlertDialog.Builder(this)
-            .setTitle("krapy crashed last time")
+            .setTitle(getString(R.string.crash_title))
             .setView(wrap)
-            .setPositiveButton("Copy") { _, _ ->
+            .setPositiveButton(getString(R.string.crash_copy)) { _, _ ->
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("krapy crash", text))
-                Toast.makeText(this, "copied", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.crash_copy), Toast.LENGTH_SHORT).show()
                 CrashLog.deleteFile(this)
             }
-            .setNegativeButton("Dismiss") { _, _ ->
+            .setNegativeButton(getString(R.string.crash_dismiss)) { _, _ ->
                 CrashLog.deleteFile(this)
             }
             .setCancelable(false)
@@ -887,7 +1084,7 @@ class MainActivity : Activity() {
     private fun peerContextMenu(peer: Peer) {
         AlertDialog.Builder(this)
             .setTitle(peer.name)
-            .setItems(arrayOf("Rename", "Forget")) { _, which ->
+            .setItems(arrayOf(getString(R.string.peer_rename), getString(R.string.peer_forget))) { _, which ->
                 when (which) {
                     0 -> promptRename(peer)
                     1 -> confirmForget(peer)
@@ -902,111 +1099,81 @@ class MainActivity : Activity() {
             setSelection(peer.name.length)
         }
         AlertDialog.Builder(this)
-            .setTitle("Rename")
+            .setTitle(getString(R.string.rename_title))
             .setView(field)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton(getString(R.string.action_save)) { _, _ ->
                 peers.rename(peer.id, field.text.toString())
                 refreshList()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(getString(R.string.action_cancel), null)
             .show()
     }
 
     private fun confirmForget(peer: Peer) {
         AlertDialog.Builder(this)
-            .setMessage("Forget ${peer.name}?")
-            .setPositiveButton("Forget") { _, _ ->
+            .setMessage(getString(R.string.peer_forget_confirm, peer.name))
+            .setPositiveButton(getString(R.string.peer_forget)) { _, _ ->
                 if (MirrorService.activePeerId == peer.id) {
+                    forceIdle = true
                     stopMirrorService()
                 }
                 peers.forget(peer.id)
                 PeerPrefs.forget(this, peer.id)
                 refreshList()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(getString(R.string.action_cancel), null)
             .show()
     }
 
-    private fun buildSetupCard(): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            background = GradientDrawable().apply {
-                setStroke(dp(1), getColor(R.color.card_stroke))
-                cornerRadius = dp(8).toFloat()
-                setColor(getColor(R.color.card_fill))
-            }
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(12) }
-        }
-    }
-
-    private fun refreshSetupCard() {
-        val card = setupCard ?: return
+    private fun refreshSetupTip() {
         if (!SetupChecklist.shouldShowCard(this)) {
-            card.visibility = View.GONE
+            setupTip.visibility = View.GONE
             return
         }
-        card.visibility = View.VISIBLE
-        card.removeAllViews()
-        card.addView(TextView(this).apply {
-            text = getString(R.string.setup_title)
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(textPrimary())
-        })
-        for (row in SetupChecklist.rows(this)) {
-            val done = row.done
-            card.addView(TextView(this).apply {
-                text = "${if (done) "✓" else "○"} ${row.title}"
-                textSize = 14f
-                setTypeface(typeface, if (done) Typeface.NORMAL else Typeface.BOLD)
-                setTextColor(if (done) textSecondary() else textPrimary())
-                setPadding(0, dp(6), 0, 0)
-            })
-            card.addView(TextView(this).apply {
-                text = row.detail
-                textSize = 12f
-                setTextColor(textSecondary())
-                setPadding(dp(16), 0, 0, dp(4))
-            })
-            if (!done) {
-                card.addView(secondaryButton(openLabel(row.id)) {
-                    openSetupItem(row.id)
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(4) }
-                })
-            }
+        val row = SetupChecklist.rows(this).firstOrNull { !it.done } ?: run {
+            setupTip.visibility = View.GONE
+            return
         }
-        card.addView(secondaryButton(getString(R.string.setup_dismiss)) {
+        setupTip.visibility = View.VISIBLE
+        setupTip.removeAllViews()
+        setupTip.addView(TextView(this).apply {
+            text = row.title
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.text_primary))
+        })
+        setupTip.addView(TextView(this).apply {
+            text = row.detail
+            textSize = 13f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(8))
+        })
+        val rowBtns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        rowBtns.addView(secondaryButton(openLabel(row.id)) {
+            openSetupItem(row.id)
+        })
+        rowBtns.addView(secondaryButton(getString(R.string.setup_dismiss)) {
             SetupChecklist.dismiss(this)
-            refreshSetupCard()
+            refreshSetupTip()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8) }
+            ).apply { marginStart = dp(8) }
         })
+        setupTip.addView(rowBtns)
     }
 
     private fun openLabel(id: SetupChecklist.ItemId): String = when (id) {
-        SetupChecklist.ItemId.CAPTURE -> "Open"
-        SetupChecklist.ItemId.NOTIFICATIONS -> "Open settings"
-        SetupChecklist.ItemId.ACCESSIBILITY -> "Set up"
-        SetupChecklist.ItemId.BATTERY -> "Open settings"
+        SetupChecklist.ItemId.CAPTURE -> getString(R.string.action_continue)
+        SetupChecklist.ItemId.NOTIFICATIONS -> getString(R.string.open_settings)
+        SetupChecklist.ItemId.ACCESSIBILITY -> getString(R.string.setting_remote_control)
+        SetupChecklist.ItemId.BATTERY -> getString(R.string.open_settings)
     }
 
     private fun openSetupItem(id: SetupChecklist.ItemId) {
         when (id) {
-            SetupChecklist.ItemId.CAPTURE -> {
-                Toast.makeText(this, "tap a paired PC below to mirror", Toast.LENGTH_LONG).show()
-            }
+            SetupChecklist.ItemId.CAPTURE -> startScan()
             SetupChecklist.ItemId.NOTIFICATIONS -> {
                 if (Build.VERSION.SDK_INT >= 33) {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
@@ -1040,10 +1207,10 @@ class MainActivity : Activity() {
     }
 
     private fun flashStatus(kind: SessionFeedback.Kind) {
-        statusLine.setTextColor(SessionFeedback.statusTint(kind))
+        statusTitle.setTextColor(SessionFeedback.statusTint(kind))
         tickHandler.postDelayed({
-            if (::statusLine.isInitialized) {
-                statusLine.setTextColor(textSecondary())
+            if (::statusTitle.isInitialized) {
+                statusTitle.setTextColor(getColor(R.color.text_primary))
             }
         }, 700)
     }
@@ -1057,18 +1224,41 @@ class MainActivity : Activity() {
         startMirroring(peer)
     }
 
+    private fun versionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+    } catch (_: Exception) {
+        "?"
+    }
+
+    private fun cardShell(): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg()
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+
+    private fun cardBg(): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = dp(20).toFloat()
+            setColor(getColor(R.color.card_fill))
+        }
+
     private fun applyWindowInsets(root: ScrollView) {
         if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener { v, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
                 val ime = insets.getInsets(WindowInsets.Type.ime())
                 val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
-                val bottom = max(bars.bottom, ime.bottom)
+                val bottom = maxOf(bars.bottom, ime.bottom)
                 v.setPadding(
-                    basePadH + max(bars.left, cutout.left),
-                    basePadTop + max(bars.top, cutout.top),
-                    basePadH + max(bars.right, cutout.right),
-                    basePadBottom + bottom,
+                    maxOf(bars.left, cutout.left),
+                    maxOf(bars.top, cutout.top),
+                    maxOf(bars.right, cutout.right),
+                    bottom,
                 )
                 insets
             }
@@ -1076,12 +1266,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             root.setOnApplyWindowInsetsListener { v, insets ->
                 val sys = insets.systemWindowInsets
-                v.setPadding(
-                    basePadH + sys.left,
-                    basePadTop + sys.top,
-                    basePadH + sys.right,
-                    basePadBottom + sys.bottom,
-                )
+                v.setPadding(sys.left, sys.top, sys.right, sys.bottom)
                 insets
             }
         }
@@ -1091,34 +1276,30 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density + 0.5f).toInt()
 
-    private fun textPrimary(): Int {
-        val tv = TypedValue()
-        theme.resolveAttribute(android.R.attr.textColorPrimary, tv, true)
-        return tv.data
-    }
-
-    private fun textSecondary(): Int {
-        val tv = TypedValue()
-        theme.resolveAttribute(android.R.attr.textColorSecondary, tv, true)
-        return tv.data
-    }
-
     private fun accentColor(): Int = getColor(R.color.accent)
 
     private fun primaryButton(label: String, onClick: () -> Unit): Button =
         Button(this).apply {
             text = label
             isAllCaps = false
-            minHeight = dp(48)
-            setTextColor(ColorStateList.valueOf(getColor(R.color.on_accent)))
-            background = GradientDrawable().apply {
-                setColor(accentColor())
-                cornerRadius = dp(8).toFloat()
-            }
-            stateListAnimator = null
-            elevation = 0f
+            minHeight = dp(56)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            stylePrimaryButton(this, accentColor(), getColor(R.color.on_accent))
             setOnClickListener { onClick() }
         }
+
+    private fun stylePrimaryButton(btn: Button, fill: Int, text: Int) {
+        btn.setTextColor(ColorStateList.valueOf(text))
+        btn.background = GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(16).toFloat()
+        }
+        btn.stateListAnimator = null
+        btn.elevation = 0f
+    }
 
     private fun secondaryButton(label: String, onClick: () -> Unit): Button =
         Button(this).apply {
@@ -1127,7 +1308,7 @@ class MainActivity : Activity() {
             minHeight = dp(48)
             setTextColor(accentColor())
             background = GradientDrawable().apply {
-                setStroke(dp(1), accentColor())
+                setStroke(dp(1), getColor(R.color.divider))
                 cornerRadius = dp(8).toFloat()
                 setColor(0)
             }

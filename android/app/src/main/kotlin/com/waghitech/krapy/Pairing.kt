@@ -62,9 +62,8 @@ object Pairing {
             ?: throw PairingException("missing k")
         val desktopId = params["id"]?.takeIf { idHex.matches(it) }
             ?: throw PairingException("id must be 16 hex chars")
-        val nameEnc = params["n"] ?: ""
-        val desktopName = URLDecoder.decode(nameEnc, "UTF-8")
-        if (desktopName.isEmpty()) throw PairingException("missing n")
+        val desktopName = params["n"]?.takeIf { it.isNotEmpty() }
+            ?: throw PairingException("missing n")
         val k = decodeBase64Url(kEnc)
         if (k.size != 32) throw PairingException("k must decode to 32 bytes")
         val salt = "krapy-v1".toByteArray(StandardCharsets.UTF_8)

@@ -2,10 +2,12 @@ package com.waghitech.krapy
 
 import android.content.Context
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -14,6 +16,7 @@ class PeerAdapter(
     private var rows: List<Peer>,
     private val primary: Int,
     private val secondary: Int,
+    private val onMenu: (Peer) -> Unit,
 ) : BaseAdapter() {
 
     fun update(next: List<Peer>) {
@@ -28,19 +31,25 @@ class PeerAdapter(
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val row = convertView as? LinearLayout ?: newRow()
         val peer = rows[position]
-        (row.getChildAt(0) as TextView).text = peer.name
-        (row.getChildAt(1) as TextView).text = "${peer.host}:${peer.port}"
-        val hist = PeerPrefs.historyLine(context, peer.id)
-        val histView = row.getChildAt(2) as TextView
-        if (hist != null) {
-            histView.text = hist
-            histView.visibility = View.VISIBLE
-        } else {
-            histView.visibility = View.GONE
+        (row.getChildAt(0) as LinearLayout).let { textCol ->
+            (textCol.getChildAt(0) as TextView).text = peer.name
+            val sub = textCol.getChildAt(1) as TextView
+            val whenMs = PeerPrefs.lastConnectedAtMs(context, peer.id)
+            if (whenMs > 0L) {
+                sub.text = context.getString(
+                    R.string.last_used_time,
+                    PmTime.formatEpochMs(whenMs) + " PGT",
+                )
+                sub.visibility = View.VISIBLE
+            } else {
+                sub.visibility = View.GONE
+            }
         }
-        row.contentDescription =
-            context.getString(R.string.cd_peer_row, peer.name)
-        row.isClickable = true
+        (row.getChildAt(1) as Button).apply {
+            contentDescription = context.getString(R.string.peer_menu_cd, peer.name)
+            setOnClickListener { onMenu(peer) }
+        }
+        row.contentDescription = context.getString(R.string.cd_peer_row, peer.name)
         return row
     }
 
@@ -48,11 +57,9 @@ class PeerAdapter(
         val dm = context.resources.displayMetrics
         val pad = (12 * dm.density).toInt()
         val minTouch = (48 * dm.density).toInt()
-        return LinearLayout(context).apply {
+        val textCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = minTouch
-            setPadding(pad, pad / 2, pad, pad / 2)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(context).apply {
                 textSize = 16f
                 setTypeface(typeface, Typeface.BOLD)
@@ -62,11 +69,29 @@ class PeerAdapter(
                 textSize = 13f
                 setTextColor(secondary)
             })
-            addView(TextView(context).apply {
-                textSize = 12f
-                setTextColor(secondary)
-                visibility = View.GONE
-            })
+        }
+        val menu = Button(context).apply {
+            text = "⋮"
+            isAllCaps = false
+            textSize = 18f
+            minWidth = minTouch
+            minHeight = minTouch
+            setTextColor(primary)
+            background = GradientDrawable().apply {
+                setColor(0)
+                cornerRadius = (8 * dm.density)
+            }
+            stateListAnimator = null
+            elevation = 0f
+            contentDescription = ""
+        }
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = minTouch
+            setPadding(pad, pad / 2, pad / 2, pad / 2)
+            addView(textCol)
+            addView(menu)
         }
     }
 }

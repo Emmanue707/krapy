@@ -347,7 +347,7 @@ class MirrorService : Service(), LinkCallbacks {
         if (reconnectThread?.isAlive == true && reconnecting.get()) return
         link?.closeTransport()
         mainHandler.post { if (running.get()) refreshForegroundNotif(true) }
-        reconnecting.set(true)
+        setReconnecting(true)
         reconnectThread = Workers.start("krapy-reconn") {
             reconnectLoop(immediate)
         }
@@ -390,7 +390,7 @@ class MirrorService : Service(), LinkCallbacks {
                 }
                 peer = p.copy(host = host, port = port)
                 backoffMs = 250
-                reconnecting.set(false)
+                setReconnecting(false)
                 mainHandler.post {
                     refreshForegroundNotif(false)
                     enc.requestKeyframe()
@@ -404,7 +404,12 @@ class MirrorService : Service(), LinkCallbacks {
             backoffMs = min(backoffMs * 2, 4000)
             delay = backoffMs
         }
-        reconnecting.set(false)
+        setReconnecting(false)
+    }
+
+    private fun setReconnecting(on: Boolean) {
+        reconnecting.set(on)
+        MirrorService.isReconnecting = on
     }
 
     private fun registerNetworkCallback() {
@@ -624,7 +629,7 @@ class MirrorService : Service(), LinkCallbacks {
         SessionState.mirroring = false
         SessionState.snap = SessionState.Snap()
         SessionState.audioOnPc = false
-        reconnecting.set(false)
+        setReconnecting(false)
         reconnectThread?.interrupt()
         reconnectThread = null
         SessionBridge.sendClipboard = null
@@ -1050,6 +1055,9 @@ class MirrorService : Service(), LinkCallbacks {
 
         @Volatile
         var lastProblem: String? = null
+
+        @Volatile
+        var isReconnecting: Boolean = false
 
         private fun isLoopbackHost(host: String): Boolean =
             host == "127.0.0.1" || host.equals("localhost", ignoreCase = true)

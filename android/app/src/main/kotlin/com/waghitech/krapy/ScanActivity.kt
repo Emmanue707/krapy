@@ -7,8 +7,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
+import android.graphics.Canvas
 import android.graphics.ImageFormat
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCaptureSession
@@ -22,6 +26,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Size
 import android.view.Gravity
 import android.view.Surface
@@ -36,12 +43,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.abs
-import kotlin.math.max
+import kotlin.math.min
 
 class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var texture: TextureView
-    private lateinit var status: TextView
+    private lateinit var overlay: ViewfinderOverlay
     private lateinit var root: FrameLayout
+    private lateinit var permissionPanel: LinearLayout
+    private lateinit var hintText: TextView
     private var camThread: HandlerThread? = null
     private var camHandler: Handler? = null
     private var decThread: HandlerThread? = null
@@ -53,8 +62,6 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
     @Volatile private var decoding = false
     @Volatile private var done = false
     private val mainHandler = Handler(android.os.Looper.getMainLooper())
-    private val basePadH by lazy { dp(16) }
-    private val basePadBottom by lazy { dp(12) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,54 +72,117 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
-        status = TextView(this).apply {
-            text = getString(R.string.scan_point_at)
+        overlay = ViewfinderOverlay(this)
+        permissionPanel = buildPermissionPanel()
+        val topBar = buildTopBar()
+        hintText = TextView(this).apply {
+            text = getString(R.string.scan_hint)
             textSize = 14f
             setTextColor(0xFFFFFFFF.toInt())
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setPadding(dp(20), dp(12), dp(20), dp(8))
         }
-        val pasteBtn = secondaryButton(getString(R.string.scan_paste)) { showPasteDialog() }.apply {
-            contentDescription = getString(R.string.scan_paste)
-        }
-        val strip = LinearLayout(this).apply {
+        val pasteBtn = textButton(getString(R.string.scan_paste)) { showPasteDialog() }
+        val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { setColor(0x99000000.toInt()) }
-            addView(status)
-            addView(pasteBtn.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    topMargin = dp(4)
-                    leftMargin = dp(12)
-                    rightMargin = dp(12)
-                    bottomMargin = dp(8)
-                }
-            })
+            background = GradientDrawable().apply { setColor(getColor(R.color.scan_overlay)) }
+            addView(hintText)
+            addView(pasteBtn)
         }
         root = FrameLayout(this).apply {
             addView(texture)
-            addView(strip, FrameLayout.LayoutParams(
+            addView(overlay, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ))
+            addView(permissionPanel)
+            addView(topBar, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP,
+            ))
+            addView(bottom, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM,
             ))
         }
-        applyWindowInsets(strip)
+        applyWindowInsets(topBar, bottom)
         setContentView(root)
         decThread = HandlerThread("qr-decode").also { it.start() }
         decHandler = Handler(decThread!!.looper)
-        mainHandler.postDelayed({
-            if (!done) {
-                status.text = getString(R.string.scan_still_looking)
-            }
-        }, 15_000L)
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            permissionPanel.visibility = View.GONE
             texture.surfaceTextureListener = this
         } else {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_PERM)
+            permissionPanel.visibility = View.VISIBLE
         }
     }
+
+    private fun buildTopBar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(8), dp(16), dp(8))
+            background = GradientDrawable().apply { setColor(getColor(R.color.scan_overlay)) }
+        }
+        val back = Button(this).apply {
+            text = "←"
+            isAllCaps = false
+            textSize = 20f
+            minWidth = dp(48)
+            minHeight = dp(48)
+            setTextColor(0xFFFFFFFF.toInt())
+            background = GradientDrawable().apply { setColor(0) }
+            stateListAnimator = null
+            elevation = 0f
+            contentDescription = getString(R.string.scan_back_cd)
+            setOnClickListener { finish() }
+        }
+        bar.addView(back)
+        bar.addView(TextView(this).apply {
+            text = getString(R.string.scan_title)
+            textSize = 17f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.CENTER_VERTICAL
+        })
+        return bar
+    }
+
+    private fun buildPermissionPanel(): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(getColor(R.color.bg))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            addView(TextView(this@ScanActivity).apply {
+                text = getString(R.string.scan_camera_need)
+                textSize = 16f
+                setTextColor(getColor(R.color.text_primary))
+                gravity = Gravity.CENTER
+            })
+            addView(primaryButton(getString(R.string.scan_allow_camera)) {
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_PERM)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(20) }
+            })
+            addView(textButton(getString(R.string.scan_paste)) {
+                showPasteDialog()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(12) }
+            })
+        }
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -121,11 +191,11 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
     ) {
         if (requestCode != REQ_PERM) return
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            permissionPanel.visibility = View.GONE
             texture.surfaceTextureListener = this
-            if (texture.isAvailable) onSurfaceTextureAvailable(texture.surfaceTexture!!, texture.width, texture.height)
-        } else {
-            Toast.makeText(this, getString(R.string.scan_camera_denied), Toast.LENGTH_LONG).show()
-            finish()
+            if (texture.isAvailable) {
+                onSurfaceTextureAvailable(texture.surfaceTexture!!, texture.width, texture.height)
+            }
         }
     }
 
@@ -184,9 +254,35 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             Toast.makeText(this, UserMessages.pairingError(e.message ?: "invalid link"), Toast.LENGTH_LONG).show()
             return
         }
+        succeed(trimmed)
+    }
+
+    private fun succeed(uri: String) {
         done = true
-        setResult(RESULT_OK, Intent().putExtra("uri", trimmed))
+        hapticSuccess()
+        setResult(RESULT_OK, Intent().putExtra("uri", uri))
         finish()
+    }
+
+    private fun hapticSuccess() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(VibratorManager::class.java)
+                vm?.defaultVibrator?.vibrate(
+                    VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val v = getSystemService(VIBRATOR_SERVICE) as Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(40)
+                }
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun startCamera(surface: SurfaceTexture) {
@@ -195,7 +291,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             mgr.getCameraCharacteristics(cid).get(CameraCharacteristics.LENS_FACING) ==
                 CameraCharacteristics.LENS_FACING_BACK
         } ?: run {
-            Toast.makeText(this, "no back camera", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.scan_no_camera), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -255,7 +351,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
                             s.setRepeatingRequest(req, null, camHandler)
                         }
                         override fun onConfigureFailed(s: CameraCaptureSession) {
-                            Toast.makeText(this@ScanActivity, "camera config failed", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@ScanActivity, getString(R.string.scan_config_failed), Toast.LENGTH_SHORT).show()
                             finish()
                         }
                     }, camHandler)
@@ -271,8 +367,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
                 }
             }, camHandler)
         } catch (_: SecurityException) {
-            Toast.makeText(this, getString(R.string.scan_camera_denied), Toast.LENGTH_LONG).show()
-            finish()
+            permissionPanel.visibility = View.VISIBLE
         }
     }
 
@@ -284,23 +379,31 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         val text = decode(lum, w, h) ?: return
         if (!text.startsWith("krapy://pair")) {
             runOnUiThread {
-                if (!done) status.text = getString(R.string.scan_not_krapy)
+                if (!done) {
+                    hintText.text = getString(R.string.scan_not_krapy)
+                    mainHandler.postDelayed({
+                        if (!done) hintText.text = getString(R.string.scan_hint)
+                    }, 2500)
+                }
             }
             return
         }
         try {
             Pairing.parse(text)
-        } catch (e: PairingException) {
+        } catch (_: PairingException) {
             runOnUiThread {
-                if (!done) status.text = e.message ?: "invalid QR"
+                if (!done) {
+                    hintText.text = getString(R.string.scan_not_krapy)
+                    mainHandler.postDelayed({
+                        if (!done) hintText.text = getString(R.string.scan_hint)
+                    }, 2500)
+                }
             }
             return
         }
         runOnUiThread {
             if (done) return@runOnUiThread
-            done = true
-            setResult(RESULT_OK, Intent().putExtra("uri", text))
-            finish()
+            succeed(text)
         }
     }
 
@@ -331,36 +434,37 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         return pool.minBy { it.width * it.height }
     }
 
-    private fun applyWindowInsets(strip: LinearLayout) {
-        val padBottom = basePadBottom
+    private fun applyWindowInsets(top: View, bottom: View) {
         if (Build.VERSION.SDK_INT >= 30) {
-            strip.setOnApplyWindowInsetsListener { v, insets ->
+            root.setOnApplyWindowInsetsListener { _, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                val ime = insets.getInsets(WindowInsets.Type.ime())
                 val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
-                val bottom = max(bars.bottom, ime.bottom)
-                v.setPadding(
-                    basePadH + max(bars.left, cutout.left),
-                    v.paddingTop,
-                    basePadH + max(bars.right, cutout.right),
-                    padBottom + bottom,
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                val bottomInset = maxOf(bars.bottom, ime.bottom)
+                top.setPadding(
+                    dp(8) + maxOf(bars.left, cutout.left),
+                    dp(8) + maxOf(bars.top, cutout.top),
+                    dp(16) + maxOf(bars.right, cutout.right),
+                    dp(8),
+                )
+                bottom.setPadding(
+                    dp(16) + maxOf(bars.left, cutout.left),
+                    bottom.paddingTop,
+                    dp(16) + maxOf(bars.right, cutout.right),
+                    dp(12) + bottomInset,
                 )
                 insets
             }
         } else {
             @Suppress("DEPRECATION")
-            strip.setOnApplyWindowInsetsListener { v, insets ->
+            root.setOnApplyWindowInsetsListener { _, insets ->
                 val sys = insets.systemWindowInsets
-                v.setPadding(
-                    basePadH + sys.left,
-                    v.paddingTop,
-                    basePadH + sys.right,
-                    padBottom + sys.bottom,
-                )
+                top.setPadding(dp(8) + sys.left, dp(8) + sys.top, dp(16) + sys.right, dp(8))
+                bottom.setPadding(dp(16) + sys.left, bottom.paddingTop, dp(16) + sys.right, dp(12) + sys.bottom)
                 insets
             }
         }
-        strip.requestApplyInsets()
+        root.requestApplyInsets()
     }
 
     private fun dp(value: Int): Int =
@@ -368,21 +472,64 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private fun accentColor(): Int = getColor(R.color.accent)
 
-    private fun secondaryButton(label: String, onClick: () -> Unit): Button =
+    private fun primaryButton(label: String, onClick: () -> Unit): Button =
         Button(this).apply {
             text = label
             isAllCaps = false
             minHeight = dp(48)
-            setTextColor(accentColor())
+            setTextColor(getColor(R.color.on_accent))
             background = GradientDrawable().apply {
-                setStroke(dp(1), Color.WHITE)
-                cornerRadius = dp(8).toFloat()
-                setColor(0)
+                setColor(accentColor())
+                cornerRadius = dp(12).toFloat()
             }
             stateListAnimator = null
             elevation = 0f
             setOnClickListener { onClick() }
         }
+
+    private fun textButton(label: String, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 15f
+            setTextColor(0xFFBBDEFB.toInt())
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(20), dp(8), dp(20), dp(12))
+            setOnClickListener { onClick() }
+        }
+
+    private class ViewfinderOverlay(context: Context) : View(context) {
+        private val dimPaint = Paint().apply { color = context.getColor(R.color.scan_overlay) }
+        private val strokePaint = Paint().apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f * context.resources.displayMetrics.density
+            color = 0xFFFFFFFF.toInt()
+            isAntiAlias = true
+        }
+        private val clearPaint = Paint().apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+            isAntiAlias = true
+        }
+        private val frame = RectF()
+
+        init {
+            setLayerType(LAYER_TYPE_SOFTWARE, null)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val size = min(w, h) * 0.62f
+            val left = (w - size) / 2f
+            val top = h * 0.28f
+            frame.set(left, top, left + size, top + size)
+            val radius = 24f * resources.displayMetrics.density
+            canvas.drawRect(0f, 0f, w, h, dimPaint)
+            canvas.drawRoundRect(frame, radius, radius, clearPaint)
+            canvas.drawRoundRect(frame, radius, radius, strokePaint)
+        }
+    }
 
     companion object {
         private const val REQ_PERM = 2

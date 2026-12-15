@@ -76,6 +76,14 @@ class PairingTest {
     }
 
     @Test
+    fun parseDesktopNameWithPlusAndPercent() {
+        val k = b64Url(ByteArray(32))
+        val id = "0123456789abcdef"
+        val uri = "krapy://pair?v=1&h=10.0.0.2&p=27183&k=$k&id=$id&n=My+PC+%2B+50%25+off"
+        assertEquals("My PC + 50% off", Pairing.parse(uri).desktopName)
+    }
+
+    @Test
     fun parseIgnoresTrailingNewline() {
         val k = b64Url(ByteArray(32))
         val id = "0123456789abcdef"
