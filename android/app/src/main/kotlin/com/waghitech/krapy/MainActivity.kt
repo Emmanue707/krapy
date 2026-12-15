@@ -132,14 +132,21 @@ class MainActivity : Activity() {
         }
         col.post {
             val w = resources.displayMetrics.widthPixels
-            col.layoutParams = (col.layoutParams as LinearLayout.LayoutParams).apply {
+            col.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
                 width = min(maxContentW, w - padScreen * 2)
             }
         }
         col.addView(headerBlock())
-        col.addView(statusCard().apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = padBlock
-        })
+        col.addView(
+            statusCard(),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = padBlock },
+        )
         reconnectBlock = buildReconnectBlock()
         col.addView(reconnectBlock)
         peersSection = buildPeersSection()
@@ -147,15 +154,24 @@ class MainActivity : Activity() {
         setupTip = buildSetupTip()
         col.addView(setupTip)
         primaryBtn = primaryButton(getString(R.string.action_scan_connect)) { onPrimaryAction() }
-        col.addView(primaryBtn.apply {
-            contentDescription = getString(R.string.cd_scan_qr)
-            (layoutParams as LinearLayout.LayoutParams).topMargin = padBlock
-        })
+        col.addView(
+            primaryBtn.apply {
+                contentDescription = getString(R.string.cd_scan_qr)
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = padBlock },
+        )
         mirroringRow = buildMirroringRow()
         col.addView(mirroringRow)
-        col.addView(pasteLink().apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
-        })
+        col.addView(
+            pasteLink(),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(12) },
+        )
         val settings = buildSettings()
         col.addView(settings)
         col.setPadding(padScreen, padScreen, padScreen, padScreen)

@@ -38,14 +38,18 @@ class ScreenshotTest {
     @Test
     fun reviewShots() {
         val configs = listOf(
-            Triple("w360dp-h780dp-xxhdpi", 360, "360"),
-            Triple("w412dp-h892dp-xxhdpi", 412, "412"),
+            Pair("w360dp-h780dp", "360"),
+            Pair("w412dp-h892dp", "412"),
         )
-        for ((qual, widthDp, widthLabel) in configs) {
+        for ((baseQual, widthLabel) in configs) {
             for (night in listOf(false, true)) {
                 val theme = if (night) "dark" else "light"
-                val qualSuffix = if (night) "+night" else "+notnight"
-                RuntimeEnvironment.setQualifiers("$qual$qualSuffix")
+                val qual = if (night) {
+                    "$baseQual-night-xxhdpi"
+                } else {
+                    "$baseQual-notnight-xxhdpi"
+                }
+                RuntimeEnvironment.setQualifiers(qual)
                 val metrics = RuntimeEnvironment.getApplication().resources.displayMetrics
                 val w = metrics.widthPixels
                 val h = metrics.heightPixels
