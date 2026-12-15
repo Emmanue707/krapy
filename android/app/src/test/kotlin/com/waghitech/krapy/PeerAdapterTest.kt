@@ -54,8 +54,8 @@ class PeerAdapterTest {
         val row = PeerAdapter(ctx, listOf(p), 0, 0) { }.getView(0, null, ListView(ctx)) as LinearLayout
         val sub = (row.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
         assertEquals(View.VISIBLE, sub.visibility)
-        assertTrue(sub.text.toString().contains("PGT"))
         assertTrue(sub.text.toString().startsWith("Last used"))
+        assertTrue(sub.text.toString().contains("AM") || sub.text.toString().contains("PM"))
     }
 
     @Test

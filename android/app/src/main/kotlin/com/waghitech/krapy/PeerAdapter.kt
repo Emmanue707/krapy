@@ -38,7 +38,7 @@ class PeerAdapter(
             if (whenMs > 0L) {
                 sub.text = context.getString(
                     R.string.last_used_time,
-                    PmTime.formatEpochMs(whenMs) + " PGT",
+                    PmTime.formatLastUsedFriendly(whenMs, System.currentTimeMillis()),
                 )
                 sub.visibility = View.VISIBLE
             } else {

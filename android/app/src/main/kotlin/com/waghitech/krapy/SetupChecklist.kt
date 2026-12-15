@@ -6,7 +6,6 @@ import android.os.Build
 import android.os.PowerManager
 object SetupChecklist {
     enum class ItemId {
-        CAPTURE,
         NOTIFICATIONS,
         ACCESSIBILITY,
         BATTERY,
@@ -20,14 +19,11 @@ object SetupChecklist {
     )
 
     private const val PREFS = "krapy_setup"
-    private const val KEY_CAPTURE_OK = "capture_ok"
     private const val KEY_DISMISSED = "dismissed"
 
     fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun markCaptureOk(ctx: Context) {
-        prefs(ctx).edit().putBoolean(KEY_CAPTURE_OK, true).apply()
-    }
+    fun markCaptureOk(ctx: Context) = Unit
 
     fun dismiss(ctx: Context) {
         prefs(ctx).edit().putBoolean(KEY_DISMISSED, true).apply()
@@ -48,35 +44,28 @@ object SetupChecklist {
         val accDone = InputService.InputBridge.enabled()
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         val batteryDone = pm.isIgnoringBatteryOptimizations(ctx.packageName)
-        val captureDone = prefs(ctx).getBoolean(KEY_CAPTURE_OK, false) || SessionState.mirroring
         return listOf(
             Row(
-                ItemId.CAPTURE,
-                "Screen capture",
-                "pick krapy when Android asks to share your screen",
-                captureDone,
-            ),
-            Row(
                 ItemId.NOTIFICATIONS,
-                "Notifications",
-                "pause and disconnect from the status shade",
+                ctx.getString(R.string.setup_notif_title),
+                ctx.getString(R.string.setup_notif_body),
                 notifDone,
             ),
             Row(
                 ItemId.ACCESSIBILITY,
-                "Remote control",
-                "optional: allow restricted settings, then turn on krapy in Accessibility",
+                ctx.getString(R.string.setup_remote_title),
+                ctx.getString(R.string.setup_remote_body),
                 accDone,
             ),
             Row(
                 ItemId.BATTERY,
-                "Battery",
-                "ignore battery optimizations so mirroring stays up on Wi‑Fi",
+                ctx.getString(R.string.setup_battery_title),
+                ctx.getString(R.string.setup_battery_body),
                 batteryDone,
             ),
         )
     }
 
-    fun restrictedSettingsHint(): String =
-        "Settings > Apps > krapy > ⋮ menu > Allow restricted settings, then enable krapy under Accessibility."
+    fun restrictedSettingsHint(ctx: Context): String =
+        ctx.getString(R.string.setup_restricted_hint)
 }

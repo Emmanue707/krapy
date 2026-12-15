@@ -20,14 +20,13 @@ class SetupChecklistTest {
 
     @Test
     fun restrictedHintMentionsAccessibility() {
-        assertTrue(SetupChecklist.restrictedSettingsHint().contains("Accessibility"))
+        val ctx = RuntimeEnvironment.getApplication()
+        assertTrue(SetupChecklist.restrictedSettingsHint(ctx).contains("Accessibility"))
     }
 
     @Test
-    fun markCaptureOkCompletesRow() {
+    fun rowsExcludeScreenCapture() {
         val ctx = RuntimeEnvironment.getApplication()
-        SetupChecklist.markCaptureOk(ctx)
-        val cap = SetupChecklist.rows(ctx).first { it.id == SetupChecklist.ItemId.CAPTURE }
-        assertTrue(cap.done)
+        assertTrue(SetupChecklist.rows(ctx).none { it.title.contains("capture", ignoreCase = true) })
     }
 }

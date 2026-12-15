@@ -14,4 +14,6 @@
     <color name="error_surface">#FFEBEE</color>
     <color name="divider">#1A000000</color>
     <color name="scan_overlay">#99000000</color>
+    <color name="scan_screen_bg">#FF000000</color>
+    <color name="scan_paste_link">#FFE3F2FD</color>
 </resources>

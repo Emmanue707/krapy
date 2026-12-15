@@ -50,6 +50,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var finder: ViewfinderOverlay
     private lateinit var root: FrameLayout
     private lateinit var permissionPanel: LinearLayout
+    private lateinit var scanBottomBar: LinearLayout
     private lateinit var hintText: TextView
     private var camThread: HandlerThread? = null
     private var camHandler: Handler? = null
@@ -82,13 +83,14 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             setPadding(dp(20), dp(12), dp(20), dp(8))
         }
         val pasteBtn = textButton(getString(R.string.scan_paste)) { showPasteDialog() }
-        val bottom = LinearLayout(this).apply {
+        scanBottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply { setColor(getColor(R.color.scan_overlay)) }
             addView(hintText)
             addView(pasteBtn)
         }
         root = FrameLayout(this).apply {
+            setBackgroundColor(getColor(R.color.scan_screen_bg))
             addView(texture)
             addView(finder, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -100,21 +102,23 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP,
             ))
-            addView(bottom, FrameLayout.LayoutParams(
+            addView(scanBottomBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM,
             ))
         }
-        applyWindowInsets(topBar, bottom)
+        applyWindowInsets(topBar, scanBottomBar)
         setContentView(root)
         decThread = HandlerThread("qr-decode").also { it.start() }
         decHandler = Handler(decThread!!.looper)
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             permissionPanel.visibility = View.GONE
+            scanBottomBar.visibility = View.VISIBLE
             texture.surfaceTextureListener = this
         } else {
             permissionPanel.visibility = View.VISIBLE
+            scanBottomBar.visibility = View.GONE
         }
     }
 
@@ -155,7 +159,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(getColor(R.color.bg))
+            setBackgroundColor(getColor(R.color.scan_screen_bg))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -163,7 +167,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             addView(TextView(this@ScanActivity).apply {
                 text = getString(R.string.scan_camera_need)
                 textSize = 16f
-                setTextColor(getColor(R.color.text_primary))
+                setTextColor(0xFFFFFFFF.toInt())
                 gravity = Gravity.CENTER
             })
             addView(primaryButton(getString(R.string.scan_allow_camera)) {
@@ -192,6 +196,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         if (requestCode != REQ_PERM) return
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             permissionPanel.visibility = View.GONE
+            scanBottomBar.visibility = View.VISIBLE
             texture.surfaceTextureListener = this
             if (texture.isAvailable) {
                 onSurfaceTextureAvailable(texture.surfaceTexture!!, texture.width, texture.height)
@@ -236,12 +241,12 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.scan_paste_title))
             .setView(input)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+            .setPositiveButton(getString(R.string.action_connect)) { _, _ ->
                 val text = input.text.toString().trim()
                 if (text.isEmpty()) return@setPositiveButton
                 deliverUri(text)
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(getString(R.string.action_cancel), null)
             .show()
     }
 
@@ -251,7 +256,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         try {
             Pairing.validateAny(trimmed)
         } catch (e: PairingException) {
-            Toast.makeText(this, UserMessages.pairingError(e.message ?: "invalid link"), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.paste_link_invalid), Toast.LENGTH_LONG).show()
             return
         }
         succeed(trimmed)
@@ -368,6 +373,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             }, camHandler)
         } catch (_: SecurityException) {
             permissionPanel.visibility = View.VISIBLE
+            scanBottomBar.visibility = View.GONE
         }
     }
 
@@ -491,7 +497,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         TextView(this).apply {
             text = label
             textSize = 15f
-            setTextColor(0xFFBBDEFB.toInt())
+            setTextColor(getColor(R.color.scan_paste_link))
             gravity = Gravity.CENTER
             minHeight = dp(48)
             setPadding(dp(20), dp(8), dp(20), dp(12))

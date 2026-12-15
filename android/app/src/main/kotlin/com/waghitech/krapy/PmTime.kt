@@ -5,10 +5,50 @@ import java.util.concurrent.TimeUnit
 
 object PmTime {
     private const val PM_OFFSET_SEC = 10 * 3600L
+    private val MONTH_SHORT = arrayOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    )
 
     fun formatEpochMs(epochMs: Long): String {
         val secs = TimeUnit.MILLISECONDS.toSeconds(epochMs).coerceAtLeast(0)
         return formatEpochSec(secs)
+    }
+
+    fun formatLastUsedFriendly(epochMs: Long, nowEpochMs: Long): String {
+        val eventDays = localDays(epochMs)
+        val nowDays = localDays(nowEpochMs)
+        val (h, m) = localHm(epochMs)
+        val timeStr = format12h(h, m)
+        return when {
+            eventDays == nowDays -> "today, $timeStr"
+            eventDays == nowDays - 1 -> "yesterday, $timeStr"
+            else -> {
+                val (_, mo, d) = civilFromDays(eventDays)
+                "$d ${MONTH_SHORT[mo - 1]}, $timeStr"
+            }
+        }
+    }
+
+    private fun localDays(epochMs: Long): Long {
+        val secs = TimeUnit.MILLISECONDS.toSeconds(epochMs).coerceAtLeast(0)
+        return (secs + PM_OFFSET_SEC) / 86_400
+    }
+
+    private fun localHm(epochMs: Long): Pair<Int, Int> {
+        val secs = TimeUnit.MILLISECONDS.toSeconds(epochMs).coerceAtLeast(0)
+        val tod = (secs + PM_OFFSET_SEC) % 86_400
+        return (tod / 3600).toInt() to ((tod % 3600) / 60).toInt()
+    }
+
+    private fun format12h(h24: Int, min: Int): String {
+        val am = h24 < 12
+        val h12 = when {
+            h24 == 0 -> 12
+            h24 > 12 -> h24 - 12
+            else -> h24
+        }
+        return String.format(Locale.US, "%d:%02d %s", h12, min, if (am) "AM" else "PM")
     }
 
     fun formatEpochSec(utcSecs: Long): String {

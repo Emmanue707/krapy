@@ -50,6 +50,16 @@
     <string name="usb_prompt_title">%1$s wants to mirror over USB</string>
     <string name="usb_prompt_start">Start</string>
     <string name="setup_dismiss">Got it</string>
+    <string name="setup_notif_title">Notifications are off</string>
+    <string name="setup_notif_body">Turn them on to see and stop mirroring from the status bar.</string>
+    <string name="setup_turn_on">Turn on</string>
+    <string name="setup_not_now">Not now</string>
+    <string name="setup_remote_title">Remote control</string>
+    <string name="setup_remote_body">Optional: allow restricted settings, then turn on Krapy in Accessibility.</string>
+    <string name="setup_battery_title">Battery</string>
+    <string name="setup_battery_body">Ignore battery optimizations so mirroring stays up on Wi‑Fi.</string>
+    <string name="setup_restricted_hint">Settings &gt; Apps &gt; Krapy &gt; ⋮ menu &gt; Allow restricted settings, then enable Krapy under Accessibility.</string>
+    <string name="paste_link_invalid">That isn\'t a Krapy link. Copy the one shown by krapy pair on your PC.</string>
     <string name="mic_denied">Microphone permission is needed to send sound to the PC.</string>
     <string name="scan_title">Scan the code on your PC</string>
     <string name="scan_hint">Run krapy pair on your PC, then point the camera at the code.</string>

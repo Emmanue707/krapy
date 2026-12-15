@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var reconnectName: TextView
     private lateinit var reconnectWhen: TextView
     private lateinit var peersSection: LinearLayout
+    private lateinit var pasteLinkView: TextView
     private lateinit var setupTip: LinearLayout
     private lateinit var settingsPanel: LinearLayout
     private lateinit var settingsToggle: LinearLayout
@@ -165,8 +166,9 @@ class MainActivity : Activity() {
         )
         mirroringRow = buildMirroringRow()
         col.addView(mirroringRow)
+        pasteLinkView = pasteLink()
         col.addView(
-            pasteLink(),
+            pasteLinkView,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -603,18 +605,18 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.paste_link_title))
             .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+            .setPositiveButton(getString(R.string.action_connect)) { _, _ ->
                 val text = input.text.toString().trim().lineSequence().first().trim()
                 if (text.isEmpty()) return@setPositiveButton
                 try {
                     Pairing.validateAny(text)
                     pairUri(text)
                 } catch (e: PairingException) {
-                    error.text = UserMessages.pairingError(e.message ?: "")
+                    error.text = getString(R.string.paste_link_invalid)
                     error.visibility = View.VISIBLE
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(getString(R.string.action_cancel), null)
             .show()
     }
 
@@ -687,19 +689,13 @@ class MainActivity : Activity() {
     private fun refreshList() {
         peerRows = peers.list()
         refreshReconnectBlock()
-        val showPeers = shouldShowPeersList()
-        peersSection.visibility = if (showPeers && peerRows.isNotEmpty()) View.VISIBLE else View.GONE
-        val listPeers = peersForList()
-        val adapter = peerAdapter
-        if (adapter == null) {
+        if (peerAdapter == null) {
             peerAdapter = PeerAdapter(
                 this,
-                listPeers,
+                peersForList(),
                 getColor(R.color.text_primary),
                 getColor(R.color.text_secondary),
             ) { peerContextMenu(it) }.also { listView.adapter = it }
-        } else {
-            adapter.update(listPeers)
         }
         refreshStatus()
     }
@@ -708,6 +704,7 @@ class MainActivity : Activity() {
         if (forceIdle) {
             applyIdleStatus()
             updateActionRow()
+            updatePeersListVisibility()
             return
         }
         val problem = MirrorService.lastProblem
@@ -735,6 +732,13 @@ class MainActivity : Activity() {
         }
         updateActionRow()
         refreshReconnectBlock()
+        updatePeersListVisibility()
+    }
+
+    private fun updatePeersListVisibility() {
+        val listPeers = peersForList()
+        peersSection.visibility = if (listPeers.isNotEmpty()) View.VISIBLE else View.GONE
+        peerAdapter?.update(listPeers)
     }
 
     private fun statusPeerName(): String? {
@@ -788,6 +792,7 @@ class MainActivity : Activity() {
     private fun updateActionRow() {
         val active = !forceIdle && (SessionState.mirroring || pendingPeer != null ||
             MirrorService.activePeerName != null || MirrorService.isReconnecting)
+        pasteLinkView.visibility = if (active) View.GONE else View.VISIBLE
         if (active) {
             primaryBtn.text = getString(R.string.action_stop_mirroring)
             primaryBtn.contentDescription = getString(R.string.cd_disconnect)
@@ -813,7 +818,10 @@ class MainActivity : Activity() {
         reconnectName.text = peer!!.name
         val at = PeerPrefs.lastConnectedAtMs(this, peer.id)
         reconnectWhen.text = if (at > 0L) {
-            getString(R.string.last_used_time, PmTime.formatEpochMs(at) + " PGT")
+            getString(
+                R.string.last_used_time,
+                PmTime.formatLastUsedFriendly(at, System.currentTimeMillis()),
+            )
         } else {
             ""
         }
@@ -833,18 +841,29 @@ class MainActivity : Activity() {
         return all.maxByOrNull { PeerPrefs.lastConnectedAtMs(this, it.id) }
     }
 
-    private fun shouldShowPeersList(): Boolean {
-        if (peerRows.isEmpty()) return false
-        if (peerRows.size >= 2) return true
-        val only = peerRows.first()
+    private fun peersForList(): List<Peer> {
+        var list = peerRows
+        mirroringActivePeerId()?.let { id -> list = list.filter { it.id != id } }
         val showReconnect = reconnectBlock.visibility == View.VISIBLE
-        return !(peerRows.size == 1 && showReconnect && lastUsedPeer()?.id == only.id)
+        if (showReconnect || list.size >= 2) {
+            lastUsedPeer()?.let { last -> list = list.filter { it.id != last.id } }
+        }
+        return list
     }
 
-    private fun peersForList(): List<Peer> {
-        if (peerRows.size < 2) return peerRows
-        val last = lastUsedPeer()
-        return if (last != null) peerRows.filter { it.id != last.id } else peerRows
+    private fun mirroringActivePeerId(): String? {
+        if (forceIdle) return null
+        val active = SessionState.mirroring || pendingPeer != null ||
+            MirrorService.activePeerName != null || MirrorService.isReconnecting
+        if (!active) return null
+        MirrorService.activePeerId?.let { return it }
+        pendingPeer?.id?.let { return it }
+        val name = MirrorService.activePeerName?.takeIf { it.isNotEmpty() }
+            ?: SessionState.snap.peerName.takeIf { it.isNotEmpty() }
+        if (name != null) {
+            peerRows.firstOrNull { it.name == name }?.let { return it.id }
+        }
+        return null
     }
 
     private fun uiPrefs() = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
@@ -1168,7 +1187,7 @@ class MainActivity : Activity() {
         rowBtns.addView(secondaryButton(openLabel(row.id)) {
             openSetupItem(row.id)
         })
-        rowBtns.addView(secondaryButton(getString(R.string.setup_dismiss)) {
+        rowBtns.addView(secondaryButton(setupDismissLabel(row.id)) {
             SetupChecklist.dismiss(this)
             refreshSetupTip()
         }.apply {
@@ -1181,15 +1200,18 @@ class MainActivity : Activity() {
     }
 
     private fun openLabel(id: SetupChecklist.ItemId): String = when (id) {
-        SetupChecklist.ItemId.CAPTURE -> getString(R.string.action_continue)
-        SetupChecklist.ItemId.NOTIFICATIONS -> getString(R.string.open_settings)
+        SetupChecklist.ItemId.NOTIFICATIONS -> getString(R.string.setup_turn_on)
         SetupChecklist.ItemId.ACCESSIBILITY -> getString(R.string.setting_remote_control)
         SetupChecklist.ItemId.BATTERY -> getString(R.string.open_settings)
     }
 
+    private fun setupDismissLabel(id: SetupChecklist.ItemId): String = when (id) {
+        SetupChecklist.ItemId.NOTIFICATIONS -> getString(R.string.setup_not_now)
+        else -> getString(R.string.setup_dismiss)
+    }
+
     private fun openSetupItem(id: SetupChecklist.ItemId) {
         when (id) {
-            SetupChecklist.ItemId.CAPTURE -> startScan()
             SetupChecklist.ItemId.NOTIFICATIONS -> {
                 if (Build.VERSION.SDK_INT >= 33) {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
