@@ -90,10 +90,10 @@ fn frags(data: &[u8], frame_id: u32, flags: u8, capture_us: u64) -> Vec<Datagram
 }
 
 struct Phone {
-    tcp: TcpStream,
+    _tcp: TcpStream,
     dest: String,
     udp: UdpSocket,
-    tseal: Sealer,
+    _tseal: Sealer,
     useal: Sealer,
     session: Session,
 }
@@ -161,10 +161,10 @@ fn pair_session() -> anyhow::Result<Phone> {
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let udp = UdpSocket::bind("127.0.0.1:0")?;
     Ok(Phone {
-        tcp,
+        _tcp: tcp,
         dest,
         udp,
-        tseal,
+        _tseal: tseal,
         useal: Sealer::new(&keys.udp_p2d),
         session,
     })
