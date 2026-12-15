@@ -24,6 +24,12 @@ const SMALL_STACK: usize = 256 * 1024;
 
 type ControlSlot = Arc<Mutex<Option<Sender<Control>>>>;
 
+#[derive(Default)]
+pub struct ConnectWatch {
+    pub connected: Option<Arc<AtomicBool>>,
+    pub title: Option<Arc<Mutex<Option<String>>>>,
+}
+
 #[derive(Clone, Debug)]
 pub struct MirrorOpts {
     pub preset: Preset,
@@ -162,8 +168,7 @@ pub fn run_connect_loop(
     source: FrameSource,
     control_slot: ControlSlot,
     opts: MirrorOpts,
-    phone_connected: Option<Arc<AtomicBool>>,
-    phone_title: Option<Arc<Mutex<Option<String>>>>,
+    watch: ConnectWatch,
     mut had_session: bool,
 ) -> Result<()> {
     let map = lookup_secrets(&store);
@@ -175,15 +180,15 @@ pub fn run_connect_loop(
             Err(e) => return Err(anyhow::anyhow!("{e:?}")),
         };
         let name = session.phone_name().to_string();
-        if let Some(slot) = &phone_title {
-            if let Ok(mut g) = slot.lock() {
-                *g = Some(name.clone());
-            }
+        if let Some(slot) = &watch.title
+            && let Ok(mut g) = slot.lock()
+        {
+            *g = Some(name.clone());
         }
         source.set_reconnecting(false);
         on_phone_connected(&name, &opts, !had_session);
         had_session = true;
-        if let Some(flag) = &phone_connected {
+        if let Some(flag) = &watch.connected {
             flag.store(true, Ordering::Relaxed);
         }
         if let Ok(mut g) = control_slot.lock() {
@@ -204,8 +209,7 @@ pub fn run_pair_then_connect(
     control_slot: ControlSlot,
     k: [u8; 32],
     opts: MirrorOpts,
-    phone_connected: Option<Arc<AtomicBool>>,
-    phone_title: Option<Arc<Mutex<Option<String>>>>,
+    watch: ConnectWatch,
 ) -> Result<()> {
     let deadline = Instant::now() + PAIR_WINDOW;
     let secret_cell = Arc::new(Mutex::new(None::<[u8; 32]>));
@@ -246,14 +250,14 @@ pub fn run_pair_then_connect(
         window: prev.map(|d| d.window).unwrap_or_default(),
     })?;
     let name = session.phone_name().to_string();
-    if let Some(slot) = &phone_title {
-        if let Ok(mut g) = slot.lock() {
-            *g = Some(name.clone());
-        }
+    if let Some(slot) = &watch.title
+        && let Ok(mut g) = slot.lock()
+    {
+        *g = Some(name.clone());
     }
     source.set_reconnecting(false);
     on_phone_connected(&name, &opts, true);
-    if let Some(flag) = &phone_connected {
+    if let Some(flag) = &watch.connected {
         flag.store(true, Ordering::Relaxed);
     }
     if let Ok(mut g) = control_slot.lock() {
@@ -264,16 +268,7 @@ pub fn run_pair_then_connect(
         *g = None;
     }
     println!("{name} disconnected ({why}). Waiting for it to come back ...");
-    run_connect_loop(
-        listener,
-        store,
-        source,
-        control_slot,
-        opts,
-        phone_connected,
-        phone_title,
-        true,
-    )
+    run_connect_loop(listener, store, source, control_slot, opts, watch, true)
 }
 
 fn now_secs() -> u64 {
@@ -763,7 +758,15 @@ pub fn headless_connect(listener: Listener, store: Store, opts: MirrorOpts) -> R
     let source = FrameSource::new();
     let slot: ControlSlot = Arc::new(Mutex::new(None));
     install_ctrlc();
-    run_connect_loop(listener, store, source, slot, opts, None, None, false)
+    run_connect_loop(
+        listener,
+        store,
+        source,
+        slot,
+        opts,
+        ConnectWatch::default(),
+        false,
+    )
 }
 
 fn wait_for_phone(connected: &AtomicBool, early: &Receiver<Result<()>>) -> Result<()> {
@@ -801,8 +804,10 @@ pub fn window_connect(
             source_c,
             slot,
             opts_bg,
-            Some(connected_bg),
-            Some(title_slot_bg),
+            ConnectWatch {
+                connected: Some(connected_bg),
+                title: Some(title_slot_bg),
+            },
             false,
         );
         if !connected_early.load(Ordering::Relaxed) {
@@ -852,8 +857,10 @@ pub fn headless_pair(
         slot,
         k,
         opts,
-        Some(phone_connected),
-        None,
+        ConnectWatch {
+            connected: Some(phone_connected),
+            title: None,
+        },
     )
 }
 
@@ -884,8 +891,10 @@ pub fn window_pair(
             slot,
             k,
             opts_bg,
-            Some(connected_bg),
-            Some(title_bg),
+            ConnectWatch {
+                connected: Some(connected_bg),
+                title: Some(title_bg),
+            },
         );
         if !connected_early.load(Ordering::Relaxed) {
             let _ = early_tx.send(r);

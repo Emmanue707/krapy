@@ -90,8 +90,10 @@ fn frags(data: &[u8], frame_id: u32, flags: u8, capture_us: u64) -> Vec<Datagram
 }
 
 struct Phone {
+    tcp: TcpStream,
     dest: String,
     udp: UdpSocket,
+    tseal: Sealer,
     useal: Sealer,
     session: Session,
 }
@@ -158,11 +160,12 @@ fn pair_session() -> anyhow::Result<Phone> {
         .unwrap()
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let udp = UdpSocket::bind("127.0.0.1:0")?;
-    let useal = Sealer::new(&keys.udp_p2d);
     Ok(Phone {
+        tcp,
         dest,
         udp,
-        useal,
+        tseal,
+        useal: Sealer::new(&keys.udp_p2d),
         session,
     })
 }
@@ -234,10 +237,10 @@ fn pair_udp_lat720_decodes() -> anyhow::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut annexb = None;
     while annexb.is_none() && Instant::now() < deadline {
-        if let Some(cf) = phone.session.frames.pop_wait(Duration::from_millis(50)) {
-            if cf.flags & FLAG_CODEC_CONFIG == 0 {
-                annexb = Some(cf.data);
-            }
+        if let Some(cf) = phone.session.frames.pop_wait(Duration::from_millis(50))
+            && cf.flags & FLAG_CODEC_CONFIG == 0
+        {
+            annexb = Some(cf.data);
         }
     }
     let annexb = annexb.expect("frame bytes");
