@@ -115,8 +115,8 @@ class ScreenshotTest {
         val activity = launchMain()
         clickText(activity.window.decorView, activity.getString(R.string.paste_link))
         idle()
-        val dialog = ShadowAlertDialog.getLatestAlertDialog()
-        val dialogRoot = dialog.view ?: dialog.window!!.decorView
+        val dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        val dialogRoot = dialog.window!!.decorView
         val input = requireNotNull(findInTree<EditText>(dialogRoot))
         input.setText("not a krapy link")
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
@@ -230,11 +230,14 @@ class ScreenshotTest {
         return null
     }
 
-    private inline fun <reified T : View> findInTree(root: View): T? {
-        if (root is T) return root
+    private inline fun <reified T : View> findInTree(root: View): T? =
+        findInTree(root, T::class.java)
+
+    private fun <T : View> findInTree(root: View, cls: Class<T>): T? {
+        if (cls.isInstance(root)) return cls.cast(root)
         if (root is android.view.ViewGroup) {
             for (i in 0 until root.childCount) {
-                findInTree<T>(root.getChildAt(i))?.let { return it }
+                findInTree(root.getChildAt(i), cls)?.let { return it }
             }
         }
         return null
