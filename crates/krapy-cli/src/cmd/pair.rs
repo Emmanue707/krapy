@@ -84,7 +84,7 @@ pub fn run(port: u16, name: &str, opts: MirrorOpts, adb_serial: Option<String>) 
     }
 
     println!("Waiting for your phone on {ip}:{port} ...  (Ctrl+C to quit)");
-    println!("Can't scan? In Krapy tap \"Paste link\" and paste:");
+    println!("Can't scan? In Krapy tap \"Paste a link\" and paste:");
     println!("  {uri}");
 
     let connected = Arc::new(AtomicBool::new(false));

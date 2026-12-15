@@ -237,9 +237,9 @@ Glass-to-glass latency has not been measured yet. That needs a real phone.
 
 ## Troubleshooting
 
-**QR won't scan.** Update the phone app to the latest release. Use the QR
-shown in the krapy mirror window (often easier than the terminal), or copy the
-`uri:` line printed above the QR and use **Paste link instead** in the app.
+**QR won't scan.** Update the phone app to the latest release. The QR is shown
+in the terminal when you run `krapy pair`, or copy the link printed there and
+use **Paste a link** in the app.
 
 **Phone can't reach the PC.** Phone and desktop must be on the same network
 (not guest Wi-Fi with client isolation). On Fedora allow the port:
