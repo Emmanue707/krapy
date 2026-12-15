@@ -47,7 +47,7 @@ import kotlin.math.min
 
 class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
     private lateinit var texture: TextureView
-    private lateinit var overlay: ViewfinderOverlay
+    private lateinit var finder: ViewfinderOverlay
     private lateinit var root: FrameLayout
     private lateinit var permissionPanel: LinearLayout
     private lateinit var hintText: TextView
@@ -72,7 +72,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
-        overlay = ViewfinderOverlay(this)
+        finder = ViewfinderOverlay(this)
         permissionPanel = buildPermissionPanel()
         val topBar = buildTopBar()
         hintText = TextView(this).apply {
@@ -90,7 +90,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         root = FrameLayout(this).apply {
             addView(texture)
-            addView(overlay, FrameLayout.LayoutParams(
+            addView(finder, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ))

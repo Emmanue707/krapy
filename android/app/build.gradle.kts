@@ -147,4 +147,5 @@ tasks.withType<Test>().configureEach {
     dependsOn(robolectricDeps)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+    systemProperty("krapy.shots", (project.findProperty("krapyShots") ?: "").toString())
 }
