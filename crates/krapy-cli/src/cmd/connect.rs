@@ -68,16 +68,11 @@ fn usb_pair_with_key(
     listener: Listener,
     store: Store,
     port: u16,
-    name: &str,
-    desktop_id: &str,
+    _name: &str,
+    _desktop_id: &str,
     key: [u8; 32],
     opts: MirrorOpts,
 ) -> Result<()> {
-    let key_b64 = URL_SAFE_NO_PAD.encode(key);
-    let uri = format!(
-        "krapy://pair?v=1&h=127.0.0.1&p={port}&k={key_b64}&id={desktop_id}&n={}",
-        urlencoding::encode(name)
-    );
     println!("Waiting for your phone on 127.0.0.1:{port} ...  (Ctrl+C to quit)");
 
     let connected = Arc::new(AtomicBool::new(false));

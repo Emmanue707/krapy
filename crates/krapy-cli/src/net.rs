@@ -8,9 +8,7 @@ const NO_LAN: &str =
 
 pub fn primary_lan_ipv4() -> Result<Ipv4Addr> {
     let socket = UdpSocket::bind("0.0.0.0:0").context("bind udp")?;
-    socket
-        .connect("1.1.1.1:80")
-        .map_err(|_| anyhow!(NO_LAN))?;
+    socket.connect("1.1.1.1:80").map_err(|_| anyhow!(NO_LAN))?;
     let local = socket.local_addr().map_err(|_| anyhow!(NO_LAN))?;
     match local.ip() {
         std::net::IpAddr::V4(v4) => Ok(v4),

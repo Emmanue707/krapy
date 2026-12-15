@@ -766,10 +766,7 @@ pub fn headless_connect(listener: Listener, store: Store, opts: MirrorOpts) -> R
     run_connect_loop(listener, store, source, slot, opts, None, None, false)
 }
 
-fn wait_for_phone(
-    connected: &AtomicBool,
-    early: &Receiver<Result<()>>,
-) -> Result<()> {
+fn wait_for_phone(connected: &AtomicBool, early: &Receiver<Result<()>>) -> Result<()> {
     while !connected.load(Ordering::Relaxed) {
         if let Ok(r) = early.try_recv() {
             return r;
@@ -790,24 +787,29 @@ pub fn window_connect(
     let source_c = source.clone();
     let connected = Arc::new(AtomicBool::new(false));
     let title_slot = Arc::new(Mutex::new(None));
+    let connected_bg = Arc::clone(&connected);
+    let connected_early = Arc::clone(&connected);
+    let title_slot_bg = Arc::clone(&title_slot);
     let win_opts = window_opts_from(&opts);
     let opts_bg = opts.clone();
+    let (early_tx, early_rx) = mpsc::channel();
     install_ctrlc();
     thread::spawn(move || {
-        let _ = run_connect_loop(
+        let r = run_connect_loop(
             listener,
             store,
             source_c,
             slot,
             opts_bg,
-            Some(Arc::clone(&connected)),
-            Some(Arc::clone(&title_slot)),
+            Some(connected_bg),
+            Some(title_slot_bg),
             false,
         );
+        if !connected_early.load(Ordering::Relaxed) {
+            let _ = early_tx.send(r);
+        }
     });
-    while !connected.load(Ordering::Relaxed) {
-        thread::sleep(WAIT_CONNECT);
-    }
+    wait_for_phone(&connected, &early_rx)?;
     let title = title_slot
         .lock()
         .ok()
@@ -865,8 +867,9 @@ pub fn window_pair(
     let source = FrameSource::new();
     let (ui_tx, slot) = spawn_control_bridge();
     let source_c = source.clone();
-    let connected = Arc::clone(&phone_connected);
     let title_slot = Arc::new(Mutex::new(None));
+    let connected_bg = Arc::clone(&phone_connected);
+    let connected_early = Arc::clone(&phone_connected);
     let title_bg = Arc::clone(&title_slot);
     let win_opts = window_opts_from(&opts);
     let opts_bg = opts.clone();
@@ -881,10 +884,10 @@ pub fn window_pair(
             slot,
             k,
             opts_bg,
-            Some(connected),
+            Some(connected_bg),
             Some(title_bg),
         );
-        if !connected.load(Ordering::Relaxed) {
+        if !connected_early.load(Ordering::Relaxed) {
             let _ = early_tx.send(r);
         }
     });

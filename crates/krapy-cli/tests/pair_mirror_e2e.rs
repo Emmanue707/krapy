@@ -1,6 +1,5 @@
 // pair URI + loopback UDP path like the Android app
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpStream, UdpSocket};
 use std::thread;
@@ -57,7 +56,10 @@ fn parse_pair_k_port(uri: &str) -> anyhow::Result<([u8; 32], u16)> {
             _ => {}
         }
     }
-    Ok((k.ok_or_else(|| anyhow::anyhow!("k"))?, port.ok_or_else(|| anyhow::anyhow!("p"))?))
+    Ok((
+        k.ok_or_else(|| anyhow::anyhow!("k"))?,
+        port.ok_or_else(|| anyhow::anyhow!("p"))?,
+    ))
 }
 
 fn send_udp(udp: &UdpSocket, dest: &str, sealer: &mut Sealer, dg: &Datagram<'_>) {
@@ -100,7 +102,7 @@ fn pair_session() -> anyhow::Result<Phone> {
     let k = [0x55u8; 32];
     let id = "0123456789abcdef";
     let name = "desk";
-    let uri = build_pair_uri(host, port, &k, id, &n);
+    let uri = build_pair_uri(host, port, &k, id, name);
     let (k2, p2) = parse_pair_k_port(&uri)?;
     assert_eq!(k2, k);
     assert_eq!(p2, port);
@@ -137,8 +139,8 @@ fn pair_session() -> anyhow::Result<Phone> {
     tcp.read_exact(&mut len)?;
     let mut body = vec![0u8; u16::from_be_bytes(len) as usize];
     tcp.read_exact(&mut body)?;
-    let welcome = krapy_transport::wire::decode_welcome(&body)
-        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let welcome =
+        krapy_transport::wire::decode_welcome(&body).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let keys = SessionKeys::derive(&pair_secret(&k), &nonce_p, &welcome.nonce_d);
     let start = encode_control(&Control::Start {
         width: 1280,
@@ -151,7 +153,10 @@ fn pair_session() -> anyhow::Result<Phone> {
     let mut tseal = Sealer::new(&keys.tcp_p2d);
     tcp.write_all(&encode_tcp_frame(&tseal.seal_tcp(&start)))?;
 
-    let session = accept_h.join().unwrap().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let session = accept_h
+        .join()
+        .unwrap()
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let udp = UdpSocket::bind("127.0.0.1:0")?;
     let useal = Sealer::new(&keys.udp_p2d);
     Ok(Phone {
@@ -168,17 +173,6 @@ impl Phone {
             send_udp(&self.udp, &self.dest, &mut self.useal, &dg);
         }
     }
-
-    fn drain_frames(&self, expect: usize, deadline: Instant) -> HashMap<u32, (Vec<u8>, u8)> {
-        let mut out = HashMap::new();
-        while out.len() < expect && Instant::now() < deadline {
-            let Some(cf) = self.session.frames.pop_wait(Duration::from_millis(50)) else {
-                continue;
-            };
-            out.insert(cf.frame_id, (cf.data, cf.flags));
-        }
-        out
-    }
 }
 
 #[test]
@@ -191,30 +185,31 @@ fn pair_udp_synthetic_keyframe_and_pframes() -> anyhow::Result<()> {
         &Datagram::Keepalive,
     );
 
+    let wait = Duration::from_secs(2);
     let config = b"sps-pps-config";
     phone.send_video(1, FLAG_CODEC_CONFIG, config);
+    let cf = phone.session.frames.pop_wait(wait).expect("config frame");
+    assert_eq!(cf.frame_id, 1);
+    assert_eq!(cf.data.as_slice(), config);
+    assert_eq!(cf.flags & FLAG_CODEC_CONFIG, FLAG_CODEC_CONFIG);
 
     let key_len = 300 * 1024;
     let key_data: Vec<u8> = (0..key_len).map(|i| (i % 251) as u8).collect();
     phone.send_video(2, FLAG_KEYFRAME, &key_data);
+    let cf = phone.session.frames.pop_wait(wait).expect("keyframe");
+    assert_eq!(cf.frame_id, 2);
+    assert_eq!(cf.data, key_data);
+    assert_eq!(cf.flags & FLAG_KEYFRAME, FLAG_KEYFRAME);
 
     let p_sizes = [20 * 1024, 22 * 1024, 25 * 1024, 30 * 1024, 40 * 1024];
-    let mut p_data = Vec::new();
     for (i, &sz) in p_sizes.iter().enumerate() {
         let data: Vec<u8> = (0..sz).map(|b| ((b + i) % 200) as u8).collect();
-        p_data.push(data.clone());
-        phone.send_video(3 + i as u32, 0, &data);
-    }
-
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let got = phone.drain_frames(2 + p_sizes.len(), deadline);
-    assert_eq!(got.len(), 2 + p_sizes.len());
-    assert_eq!(got[&1].0.as_slice(), config);
-    assert_eq!(got[&1].1 & FLAG_CODEC_CONFIG, FLAG_CODEC_CONFIG);
-    assert_eq!(got[&2].0, key_data);
-    assert_eq!(got[&2].1 & FLAG_KEYFRAME, FLAG_KEYFRAME);
-    for (i, data) in p_data.iter().enumerate() {
-        assert_eq!(got[&(3 + i as u32)].0, *data);
+        let fid = 3 + i as u32;
+        phone.send_video(fid, 0, &data);
+        let cf = phone.session.frames.pop_wait(wait).expect("pframe");
+        assert_eq!(cf.frame_id, fid);
+        assert_eq!(cf.data, data);
+        assert_eq!(cf.flags, 0);
     }
     phone.session.stop();
     Ok(())
