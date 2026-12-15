@@ -45,5 +45,8 @@ ctrlc = "3"
 krapy-transport = { path = "../krapy-transport" }
 krapy-decode = { path = "../krapy-decode" }
 anyhow = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
 rand = { workspace = true }
+urlencoding = { workspace = true }
 tempfile = "3"

@@ -16,6 +16,7 @@ use krapy_render::{FrameSource, MenuStats, PhoneSettings};
 use krapy_transport::{AcceptMode, Control, FrameQueue, Listener, Session, SessionError};
 
 const PAIR_WINDOW: Duration = Duration::from_secs(300);
+const WAIT_CONNECT: Duration = Duration::from_millis(100);
 const POLL: Duration = Duration::from_millis(50);
 const NET_TICK: Duration = Duration::from_millis(20);
 const KEY_RETRY: Duration = Duration::from_millis(300);
@@ -143,12 +144,27 @@ fn preset_from_id(id: u8) -> Preset {
     }
 }
 
+fn on_phone_connected(name: &str, opts: &MirrorOpts, first: bool) {
+    if first {
+        println!("Connected to {name}. Mirroring now.");
+        if !opts.no_window {
+            println!("Alt+M menu, Alt+P pause, Alt+D disconnect");
+        }
+        println!("Ctrl+C to stop.");
+    } else {
+        println!("{name} is back. Mirroring again.");
+    }
+}
+
 pub fn run_connect_loop(
     listener: Listener,
     store: Store,
     source: FrameSource,
     control_slot: ControlSlot,
     opts: MirrorOpts,
+    phone_connected: Option<Arc<AtomicBool>>,
+    phone_title: Option<Arc<Mutex<Option<String>>>>,
+    mut had_session: bool,
 ) -> Result<()> {
     let map = lookup_secrets(&store);
     loop {
@@ -158,7 +174,18 @@ pub fn run_connect_loop(
             Err(SessionError::HandshakeTimeout) => continue,
             Err(e) => return Err(anyhow::anyhow!("{e:?}")),
         };
+        let name = session.phone_name().to_string();
+        if let Some(slot) = &phone_title {
+            if let Ok(mut g) = slot.lock() {
+                *g = Some(name.clone());
+            }
+        }
         source.set_reconnecting(false);
+        on_phone_connected(&name, &opts, !had_session);
+        had_session = true;
+        if let Some(flag) = &phone_connected {
+            flag.store(true, Ordering::Relaxed);
+        }
         if let Ok(mut g) = control_slot.lock() {
             *g = Some(session.control_tx.clone());
         }
@@ -166,7 +193,7 @@ pub fn run_connect_loop(
         if let Ok(mut g) = control_slot.lock() {
             *g = None;
         }
-        println!("session ended ({why}), waiting for the phone to reconnect");
+        println!("{name} disconnected ({why}). Waiting for it to come back ...");
     }
 }
 
@@ -178,12 +205,13 @@ pub fn run_pair_then_connect(
     k: [u8; 32],
     opts: MirrorOpts,
     phone_connected: Option<Arc<AtomicBool>>,
+    phone_title: Option<Arc<Mutex<Option<String>>>>,
 ) -> Result<()> {
     let deadline = Instant::now() + PAIR_WINDOW;
     let secret_cell = Arc::new(Mutex::new(None::<[u8; 32]>));
     let session = loop {
         if Instant::now() >= deadline {
-            println!("pair window expired (5 minutes)");
+            println!("No phone connected in 5 minutes. Run krapy pair again for a new code.");
             return Ok(());
         }
         let cell = Arc::clone(&secret_cell);
@@ -196,12 +224,7 @@ pub fn run_pair_then_connect(
             k,
             on_paired: &mut cb,
         }) {
-            Ok(s) => {
-                if let Some(flag) = &phone_connected {
-                    flag.store(true, Ordering::Relaxed);
-                }
-                break s;
-            }
+            Ok(s) => break s,
             Err(SessionError::HandshakeTimeout) => continue,
             Err(e) => return Err(anyhow::anyhow!("{e:?}")),
         }
@@ -222,16 +245,35 @@ pub fn run_pair_then_connect(
         last_seen: Some(now_secs()),
         window: prev.map(|d| d.window).unwrap_or_default(),
     })?;
+    let name = session.phone_name().to_string();
+    if let Some(slot) = &phone_title {
+        if let Ok(mut g) = slot.lock() {
+            *g = Some(name.clone());
+        }
+    }
+    source.set_reconnecting(false);
+    on_phone_connected(&name, &opts, true);
+    if let Some(flag) = &phone_connected {
+        flag.store(true, Ordering::Relaxed);
+    }
     if let Ok(mut g) = control_slot.lock() {
         *g = Some(session.control_tx.clone());
     }
-    let name = session.phone_name().to_string();
     let why = drive_session(session, source.clone(), &opts)?;
     if let Ok(mut g) = control_slot.lock() {
         *g = None;
     }
-    println!("paired with {name}; session ended ({why}), waiting for the phone to reconnect");
-    run_connect_loop(listener, store, source, control_slot, opts)
+    println!("{name} disconnected ({why}). Waiting for it to come back ...");
+    run_connect_loop(
+        listener,
+        store,
+        source,
+        control_slot,
+        opts,
+        phone_connected,
+        phone_title,
+        true,
+    )
 }
 
 fn now_secs() -> u64 {
@@ -265,9 +307,6 @@ fn drive_session(
         fps: ceiling.fps,
         max_size: ceiling.max_size,
     });
-    if !opts.no_window {
-        println!("Alt+M menu, Alt+P pause, Alt+D disconnect");
-    }
     let stats_stop = Arc::new(AtomicBool::new(false));
 
     let stop = session.stop_flag();
@@ -724,25 +763,57 @@ pub fn headless_connect(listener: Listener, store: Store, opts: MirrorOpts) -> R
     let source = FrameSource::new();
     let slot: ControlSlot = Arc::new(Mutex::new(None));
     install_ctrlc();
-    run_connect_loop(listener, store, source, slot, opts)
+    run_connect_loop(listener, store, source, slot, opts, None, None, false)
+}
+
+fn wait_for_phone(
+    connected: &AtomicBool,
+    early: &Receiver<Result<()>>,
+) -> Result<()> {
+    while !connected.load(Ordering::Relaxed) {
+        if let Ok(r) = early.try_recv() {
+            return r;
+        }
+        thread::sleep(WAIT_CONNECT);
+    }
+    Ok(())
 }
 
 pub fn window_connect(
     listener: Listener,
     store: Store,
-    title: &str,
+    fallback_title: &str,
     opts: MirrorOpts,
 ) -> Result<()> {
     let source = FrameSource::new();
     let (ui_tx, slot) = spawn_control_bridge();
     let source_c = source.clone();
+    let connected = Arc::new(AtomicBool::new(false));
+    let title_slot = Arc::new(Mutex::new(None));
     let win_opts = window_opts_from(&opts);
     let opts_bg = opts.clone();
     install_ctrlc();
     thread::spawn(move || {
-        let _ = run_connect_loop(listener, store, source_c, slot, opts_bg);
+        let _ = run_connect_loop(
+            listener,
+            store,
+            source_c,
+            slot,
+            opts_bg,
+            Some(Arc::clone(&connected)),
+            Some(Arc::clone(&title_slot)),
+            false,
+        );
     });
-    krapy_render::run(source, title, ui_tx, win_opts)
+    while !connected.load(Ordering::Relaxed) {
+        thread::sleep(WAIT_CONNECT);
+    }
+    let title = title_slot
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_else(|| fallback_title.to_string());
+    krapy_render::run(source, &title, ui_tx, win_opts)
 }
 
 fn window_opts_from(opts: &MirrorOpts) -> krapy_render::WindowOpts {
@@ -780,6 +851,7 @@ pub fn headless_pair(
         k,
         opts,
         Some(phone_connected),
+        None,
     )
 }
 
@@ -787,25 +859,45 @@ pub fn window_pair(
     listener: Listener,
     store: Store,
     k: [u8; 32],
-    title: &str,
-    pair_uri: &str,
     opts: MirrorOpts,
     phone_connected: Arc<AtomicBool>,
 ) -> Result<()> {
     let source = FrameSource::new();
-    if let Ok(frame) = krapy_render::pair_qr_frame(pair_uri) {
-        source.publish(frame);
-    }
     let (ui_tx, slot) = spawn_control_bridge();
     let source_c = source.clone();
     let connected = Arc::clone(&phone_connected);
+    let title_slot = Arc::new(Mutex::new(None));
+    let title_bg = Arc::clone(&title_slot);
     let win_opts = window_opts_from(&opts);
     let opts_bg = opts.clone();
+    let (early_tx, early_rx) = mpsc::channel();
     install_ctrlc();
+    let connected_wait = Arc::clone(&phone_connected);
     thread::spawn(move || {
-        let _ = run_pair_then_connect(listener, store, source_c, slot, k, opts_bg, Some(connected));
+        let r = run_pair_then_connect(
+            listener,
+            store,
+            source_c,
+            slot,
+            k,
+            opts_bg,
+            Some(connected),
+            Some(title_bg),
+        );
+        if !connected.load(Ordering::Relaxed) {
+            let _ = early_tx.send(r);
+        }
     });
-    krapy_render::run(source, title, ui_tx, win_opts)
+    wait_for_phone(&connected_wait, &early_rx)?;
+    if !phone_connected.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let title = title_slot
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_else(|| "phone".into());
+    krapy_render::run(source, &title, ui_tx, win_opts)
 }
 
 fn install_ctrlc() {

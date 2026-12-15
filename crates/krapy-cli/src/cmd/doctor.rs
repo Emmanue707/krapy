@@ -81,7 +81,7 @@ pub(crate) fn pair_still_waiting_hint(port: u16) -> String {
         format!("allow TCP/UDP port {port} in the local firewall")
     };
     format!(
-        "still waiting. same Wi-Fi? if the phone says it can't reach the PC, allow the port: {allow}"
+        "Still waiting — is the phone on the same Wi-Fi?\nIf it can't reach this PC, open the port in your firewall:\n  {allow}"
     )
 }
 

@@ -3,8 +3,8 @@ use std::time::Instant;
 
 pub const FLAG_KEYFRAME: u8 = 1;
 pub const FLAG_CODEC_CONFIG: u8 = 2;
-// largest reassembled frame we accept (matches tcp video chunk cap)
-const MAX_FRAGMENTS: u16 = 64;
+// 8 MiB frames at 1100-byte Wi-Fi fragments
+pub(crate) const MAX_FRAGMENTS: u16 = (8 * 1024 * 1024 / 1100) as u16 + 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompleteFrame {
@@ -269,6 +269,78 @@ mod tests {
         let _ = r.ingest(&frag(1, 0, 2, FLAG_KEYFRAME, b"k"), 0);
         assert!(r.ingest(&frag(2, 0, 1, 0, b"p"), 0).is_none());
         assert!(r.keyframe_wanted());
+    }
+
+    #[test]
+    fn reassemble_large_keyframe_300_frags() {
+        const CHUNK: usize = 1100;
+        let count: u16 = 300;
+        let mut expected = Vec::with_capacity(CHUNK * count as usize);
+        let mut parts: Vec<Vec<u8>> = Vec::with_capacity(count as usize);
+        for idx in 0..count {
+            let mut part = vec![0u8; CHUNK];
+            part[0] = (idx % 251) as u8;
+            part[CHUNK - 1] = (idx / 251) as u8;
+            expected.extend_from_slice(&part);
+            parts.push(part);
+        }
+        let mut order: Vec<u16> = (0..count).collect();
+        order.reverse();
+        let mut r = Reassembler::new();
+        let mut done = None;
+        for (n, idx) in order.iter().enumerate() {
+            let got = r.ingest(
+                &frag(7, *idx, count, FLAG_KEYFRAME, &parts[*idx as usize]),
+                u64::from(*idx),
+            );
+            if n + 1 == order.len() {
+                done = got;
+            } else {
+                assert!(got.is_none());
+            }
+        }
+        let f = done.expect("complete");
+        assert_eq!(f.data, expected);
+        assert_eq!(f.flags & FLAG_KEYFRAME, FLAG_KEYFRAME);
+    }
+
+    #[test]
+    fn reassemble_64_and_65_fragments() {
+        let mut r = Reassembler::new();
+        let f64 = {
+            let count: u16 = 64;
+            let chunk = 1100usize;
+            let mut order: Vec<u16> = (0..count).collect();
+            order.reverse();
+            let mut out = None;
+            for idx in order {
+                let data = vec![idx as u8; chunk];
+                let got = r.ingest(&frag(1, idx, count, 0, &data), 0);
+                if idx == 0 {
+                    out = got;
+                } else {
+                    assert!(got.is_none());
+                }
+            }
+            out.expect("64")
+        };
+        assert_eq!(f64.data.len(), 64 * 1100);
+
+        let mut r = Reassembler::new();
+        let count: u16 = 65;
+        let chunk = 1100usize;
+        let mut expected = Vec::new();
+        for idx in 0..count {
+            let data = vec![(idx + 1) as u8; chunk];
+            expected.extend_from_slice(&data);
+            let got = r.ingest(&frag(2, idx, count, 0, &data), 0);
+            if idx + 1 == count {
+                let f = got.expect("65");
+                assert_eq!(f.data, expected);
+            } else {
+                assert!(got.is_none());
+            }
+        }
     }
 
     #[test]

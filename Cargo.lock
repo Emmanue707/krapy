@@ -1417,7 +1417,6 @@ dependencies = [
  "krapy-transport",
  "png",
  "pollster",
- "qrcode",
  "tempfile",
  "wgpu",
  "winit",

@@ -41,20 +41,21 @@ fn terminal_qr_lines(image: &str, ansi: bool) -> Vec<String> {
 }
 
 pub fn run(port: u16, name: &str, opts: MirrorOpts, adb_serial: Option<String>) -> Result<()> {
+    println!("krapy {}  pair a phone\n", env!("CARGO_PKG_VERSION"));
     let dir = Store::config_dir()?;
     let identity = Identity::load(&dir)?;
     let desktop_id = mirror::desktop_id_bytes(&identity.id())?;
-    let listener = Listener::bind(port, desktop_id).context("bind listener")?;
+    let listener =
+        Listener::bind(port, desktop_id).map_err(|e| net::map_listener_bind_err(port, e.into()))?;
     let _adv = Advertiser::advertise(&identity.id(), port).context("mdns advertise")?;
 
     let mut key = [0u8; 32];
     rand::rng().fill_bytes(&mut key);
     let key_b64 = URL_SAFE_NO_PAD.encode(key);
-    let ip = net::primary_lan_ipv4().context("primary LAN IPv4")?;
+    let ip = net::primary_lan_ipv4()?;
     let id = identity.id();
     let n = urlencoding::encode(name);
     let uri = format!("krapy://pair?v=1&h={ip}&p={port}&k={key_b64}&id={id}&n={n}");
-    println!("uri: {uri}");
     if let Some(adb_serial) = adb_serial {
         let pref = if adb_serial.is_empty() {
             None
@@ -63,7 +64,7 @@ pub fn run(port: u16, name: &str, opts: MirrorOpts, adb_serial: Option<String>) 
         };
         let s = adb::pick_serial(pref)?;
         adb::launch_app(&s, &uri).context("launch pair uri on phone")?;
-        println!("ok  opened pair uri on {s}");
+        println!("opened pair link on {s}\n");
     } else {
         let code = QrCode::new(uri.as_bytes()).context("qr encode")?;
         let image = code
@@ -76,9 +77,15 @@ pub fn run(port: u16, name: &str, opts: MirrorOpts, adb_serial: Option<String>) 
         for line in terminal_qr_lines(&image, ansi) {
             println!("{line}");
         }
+        println!();
+        println!("  1. Open Krapy on your phone");
+        println!("  2. Tap Scan and point the camera at this code");
+        println!();
     }
 
-    println!("waiting for the phone on {ip}:{port} (tcp+udp). keep this running.");
+    println!("Waiting for your phone on {ip}:{port} ...  (Ctrl+C to quit)");
+    println!("Can't scan? In Krapy tap \"Paste link\" and paste:");
+    println!("  {uri}");
 
     let connected = Arc::new(AtomicBool::new(false));
     let connected_timer = Arc::clone(&connected);
@@ -94,7 +101,7 @@ pub fn run(port: u16, name: &str, opts: MirrorOpts, adb_serial: Option<String>) 
     if opts.no_window {
         mirror::headless_pair(listener, store, key, opts, connected)
     } else {
-        mirror::window_pair(listener, store, key, name, &uri, opts, connected)
+        mirror::window_pair(listener, store, key, opts, connected)
     }
 }
 

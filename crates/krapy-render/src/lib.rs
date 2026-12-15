@@ -5,7 +5,6 @@ mod keys;
 mod letterbox;
 mod mailbox;
 mod overlay;
-mod pair_qr;
 mod pm_time;
 mod screenshot;
 mod window_opts;
@@ -17,8 +16,6 @@ use std::sync::mpsc::Sender;
 
 pub use gpu::probe_gpu;
 pub use mailbox::{FrameSource, Wake};
-pub use pair_qr::pair_qr_frame;
-
 pub use window_opts::WindowOpts;
 
 pub fn run(

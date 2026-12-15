@@ -78,8 +78,7 @@ fn usb_pair_with_key(
         "krapy://pair?v=1&h=127.0.0.1&p={port}&k={key_b64}&id={desktop_id}&n={}",
         urlencoding::encode(name)
     );
-    println!("uri: {uri}");
-    println!("waiting for the phone on 127.0.0.1:{port} (tcp+udp). keep this running.");
+    println!("Waiting for your phone on 127.0.0.1:{port} ...  (Ctrl+C to quit)");
 
     let connected = Arc::new(AtomicBool::new(false));
     let connected_timer = Arc::clone(&connected);
@@ -94,7 +93,7 @@ fn usb_pair_with_key(
     if opts.no_window {
         mirror::headless_pair(listener, store, key, opts, connected)
     } else {
-        mirror::window_pair(listener, store, key, name, &uri, opts, connected)
+        mirror::window_pair(listener, store, key, opts, connected)
     }
 }
 
@@ -127,7 +126,8 @@ pub fn run_usb(
     let dir = Store::config_dir()?;
     let identity = Identity::load(&dir)?;
     let desktop_id = mirror::desktop_id_bytes(&identity.id())?;
-    let listener = Listener::bind(port, desktop_id).context("bind listener")?;
+    let listener = Listener::bind(port, desktop_id)
+        .map_err(|e| crate::net::map_listener_bind_err(port, e.into()))?;
     let _adv = Advertiser::advertise(&identity.id(), port).context("mdns advertise")?;
 
     let store = Store::open_default()?;
@@ -187,7 +187,8 @@ pub fn run(device: Option<String>, port: u16, mut opts: MirrorOpts) -> Result<()
     let dir = Store::config_dir()?;
     let identity = Identity::load(&dir)?;
     let desktop_id = mirror::desktop_id_bytes(&identity.id())?;
-    let listener = Listener::bind(port, desktop_id).context("bind listener")?;
+    let listener = Listener::bind(port, desktop_id)
+        .map_err(|e| crate::net::map_listener_bind_err(port, e.into()))?;
     let _adv = Advertiser::advertise(&identity.id(), port).context("mdns advertise")?;
 
     if opts.no_window {
