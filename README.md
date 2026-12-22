@@ -9,8 +9,9 @@ A small Rust desktop app and a tiny Kotlin phone app. Scan a QR code to pair.
 No adb, no developer options. If the phone's IP changes it finds the desktop
 again over mDNS instead of freezing.
 
-Status: v0.1, early. It builds and the protocol is tested end to end on
-loopback. It has not been tested against a real phone yet.
+Status: v0.1.x, early. The stack is tested on loopback and Wi-Fi mirroring
+works on real hardware from **0.1.13** onward (earlier builds dropped keyframes
+on the desktop). Expect rough edges; file issues on GitHub if something breaks.
 
 Site: https://krapy.waghitech.com
 
