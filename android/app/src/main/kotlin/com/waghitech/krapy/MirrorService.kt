@@ -99,48 +99,48 @@ class MirrorService : Service(), LinkCallbacks {
             }
             ACTION_TOGGLE_PAUSE -> {
                 if (running.get()) togglePause()
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_TOGGLE_AUDIO -> {
                 if (running.get()) toggleAudioFromNotif()
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_ROTATE -> {
                 if (running.get()) rotatePcViewFromPhone()
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_SET_PRESET -> {
                 val id = intent.getIntExtra(EXTRA_PRESET, SessionPrefs.PRESET_BALANCED)
                 applyPreset(id)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_PAUSE_FROM_PC -> {
                 val on = intent.getIntExtra(EXTRA_VALUE, 0) != 0
                 if (running.get()) setPaused(on)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_PRESET_FROM_PC -> {
                 val id = intent.getIntExtra(EXTRA_VALUE, SessionPrefs.PRESET_BALANCED)
                 if (running.get()) applyPreset(id)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_SOUND_PC -> {
                 val on = intent.getBooleanExtra(EXTRA_BOOL, false)
                 if (running.get()) setSoundOnPc(on)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_CLIPBOARD -> {
                 val on = intent.getBooleanExtra(EXTRA_BOOL, false)
                 setClipboardSync(on)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_WAKE -> {
                 val on = intent.getBooleanExtra(EXTRA_BOOL, false)
                 setKeepAwake(on)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             null -> { }
-            else -> return START_STICKY
+            else -> return START_NOT_STICKY
         }
         try {
             val peerId = intent?.getStringExtra(EXTRA_PEER_ID) ?: run {
@@ -450,18 +450,16 @@ class MirrorService : Service(), LinkCallbacks {
         } catch (e: SecurityException) {
             throw IllegalStateException("projection: ${e.message}")
         } ?: throw IllegalStateException("projection denied")
-        if (Build.VERSION.SDK_INT >= 34) {
-            val cb = object : MediaProjection.Callback() {
-                override fun onStop() {
-                    mainHandler.post {
-                        problem(UserMessages.capturePermissionRevoked())
-                        stopSession("screen capture stopped")
-                    }
+        val cb = object : MediaProjection.Callback() {
+            override fun onStop() {
+                mainHandler.post {
+                    problem(UserMessages.capturePermissionRevoked())
+                    stopSession("screen capture stopped")
                 }
             }
-            projectionCallback = cb
-            proj.registerCallback(cb, mainHandler)
         }
+        projectionCallback = cb
+        proj.registerCallback(cb, mainHandler)
         projection = proj
         val pq = SessionPrefs.presetQuality(activePreset())
         enc.start(displayW, displayH, pq.maxLong, pq.fps, pq.bitrate)
@@ -547,6 +545,7 @@ class MirrorService : Service(), LinkCallbacks {
 
     private fun stopSession(reason: String) {
         if (!running.get()) {
+            stopSelf()
             return
         }
         recordSessionHistory()
@@ -616,7 +615,7 @@ class MirrorService : Service(), LinkCallbacks {
             SessionFeedback.pulse(this, SessionFeedback.Kind.DISCONNECT)
         }
         connectedOnce = false
-        stopAudioCapture()
+        stopAudioCapture(updateNotif = false)
         fgTypes = -1
         releaseScreenWake()
         statsThread?.interrupt()
@@ -868,11 +867,13 @@ class MirrorService : Service(), LinkCallbacks {
         refreshForegroundNotif(false)
     }
 
-    private fun stopAudioCapture() {
+    private fun stopAudioCapture(updateNotif: Boolean = true) {
         audioCapture?.stop()
         audioCapture = null
         micWanted = false
-        refreshForegroundNotif(false)
+        if (updateNotif) {
+            refreshForegroundNotif(false)
+        }
     }
 
     private fun acquireScreenWake() {

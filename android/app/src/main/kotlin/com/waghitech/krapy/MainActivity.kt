@@ -815,7 +815,7 @@ class MainActivity : Activity() {
             return
         }
         reconnectBlock.visibility = View.VISIBLE
-        reconnectName.text = peer!!.name
+        reconnectName.text = peer.name
         val at = PeerPrefs.lastConnectedAtMs(this, peer.id)
         reconnectWhen.text = if (at > 0L) {
             getString(

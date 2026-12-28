@@ -100,10 +100,49 @@ impl Sealer {
     }
 }
 
+const SEEN_WORDS: usize = 16;
+
 pub struct Opener {
     cipher: ChaCha20Poly1305,
     highest: Option<u64>,
-    seen: u128,
+    seen: [u64; SEEN_WORDS],
+}
+
+fn bitmap_test(seen: &[u64; SEEN_WORDS], behind: u64) -> bool {
+    debug_assert!(behind < REPLAY_WINDOW);
+    let w = (behind / 64) as usize;
+    let b = (behind % 64) as u32;
+    (seen[w] >> b) & 1 == 1
+}
+
+fn bitmap_set(seen: &mut [u64; SEEN_WORDS], behind: u64) {
+    debug_assert!(behind < REPLAY_WINDOW);
+    let w = (behind / 64) as usize;
+    let b = (behind % 64) as u32;
+    seen[w] |= 1u64 << b;
+}
+
+fn bitmap_shift_left(seen: &mut [u64; SEEN_WORDS], shift: u64) {
+    if shift >= REPLAY_WINDOW {
+        seen.fill(0);
+        return;
+    }
+    let s = shift as usize;
+    let word_off = s / 64;
+    let bit_off = s % 64;
+    let old = *seen;
+    seen.fill(0);
+    if bit_off == 0 {
+        seen[word_off..SEEN_WORDS].copy_from_slice(&old[..SEEN_WORDS - word_off]);
+    } else {
+        let carry = 64 - bit_off;
+        for i in word_off..SEEN_WORDS {
+            seen[i] = old[i - word_off] << bit_off;
+            if i > word_off {
+                seen[i] |= old[i - word_off - 1] >> carry;
+            }
+        }
+    }
 }
 
 impl Opener {
@@ -111,7 +150,7 @@ impl Opener {
         Self {
             cipher: ChaCha20Poly1305::new(key.into()),
             highest: None,
-            seen: 0,
+            seen: [0u64; SEEN_WORDS],
         }
     }
 
@@ -121,36 +160,46 @@ impl Opener {
         n
     }
 
-    fn check_replay(&mut self, counter: u64) -> Result<(), CryptoError> {
+    fn check_replay(&self, counter: u64) -> Result<(), CryptoError> {
         let high = match self.highest {
             Some(h) => h,
-            None => {
-                self.highest = Some(counter);
-                self.seen = 1;
-                return Ok(());
-            }
+            None => return Ok(()),
         };
         if counter > high {
-            let shift = counter - high;
-            if shift >= REPLAY_WINDOW {
-                self.seen = 1;
-            } else {
-                self.seen <<= shift;
-                self.seen |= 1;
-            }
-            self.highest = Some(counter);
             return Ok(());
         }
         let behind = high - counter;
         if behind >= REPLAY_WINDOW {
             return Err(CryptoError::OldCounter);
         }
-        let bit = 1u128 << behind;
-        if self.seen & bit != 0 {
+        if bitmap_test(&self.seen, behind) {
             return Err(CryptoError::Replay);
         }
-        self.seen |= bit;
         Ok(())
+    }
+
+    fn record_replay(&mut self, counter: u64) {
+        match self.highest {
+            None => {
+                self.highest = Some(counter);
+                bitmap_set(&mut self.seen, 0);
+            }
+            Some(high) if counter > high => {
+                let shift = counter - high;
+                if shift >= REPLAY_WINDOW {
+                    self.seen.fill(0);
+                } else {
+                    bitmap_shift_left(&mut self.seen, shift);
+                }
+                bitmap_set(&mut self.seen, 0);
+                self.highest = Some(counter);
+            }
+            Some(high) => {
+                let behind = high - counter;
+                debug_assert!(behind < REPLAY_WINDOW);
+                bitmap_set(&mut self.seen, behind);
+            }
+        }
     }
 
     pub fn open_tcp(&mut self, wire: &[u8]) -> Result<Vec<u8>, CryptoError> {
@@ -174,6 +223,7 @@ impl Opener {
                 &tag.into(),
             )
             .map_err(|_| CryptoError::Tamper)?;
+        self.record_replay(counter);
         Ok(buf)
     }
 
@@ -192,6 +242,7 @@ impl Opener {
         self.cipher
             .decrypt_in_place_detached(&Self::nonce(counter).into(), &aad, &mut buf, &tag.into())
             .map_err(|_| CryptoError::Tamper)?;
+        self.record_replay(counter);
         Ok(buf)
     }
 }
@@ -301,5 +352,126 @@ mod tests {
             open.open_tcp(&saved.expect("saved")),
             Err(CryptoError::OldCounter)
         );
+    }
+
+    fn forged_tcp_wire(counter: u64, key: &[u8; 32]) -> Vec<u8> {
+        let mut wire = vec![0u8; 8 + 1 + 16];
+        wire[0..8].copy_from_slice(&counter.to_be_bytes());
+        wire[8] = 0xab;
+        let mut seal = Sealer::new(key);
+        let good = seal.seal_tcp(b"x");
+        wire[8..].copy_from_slice(&good[8..]);
+        wire
+    }
+
+    fn forged_udp_wire(counter: u64, key: &[u8; 32]) -> Vec<u8> {
+        let mut wire = vec![0u8; 9 + 1 + 16];
+        wire[0] = 1;
+        wire[1..9].copy_from_slice(&counter.to_be_bytes());
+        wire[9] = 0xcd;
+        let mut seal = Sealer::new(key);
+        let mut header = [0u8; 9];
+        header[0] = 1;
+        let good = seal.seal_udp(&header, b"y");
+        wire[9..].copy_from_slice(&good[9..]);
+        wire
+    }
+
+    #[test]
+    fn tamper_high_counter_does_not_poison_state_tcp() {
+        let key = [10u8; 32];
+        let mut seal = Sealer::new(&key);
+        let mut open = Opener::new(&key);
+        let good0 = seal.seal_tcp(b"valid0");
+        let _ = open.open_tcp(&good0).expect("first");
+
+        assert_eq!(
+            open.open_tcp(&forged_tcp_wire(u64::MAX, &key)),
+            Err(CryptoError::Tamper)
+        );
+        let good1 = seal.seal_tcp(b"valid1");
+        assert_eq!(
+            open.open_tcp(&good1).expect("after forgery"),
+            b"valid1".to_vec()
+        );
+
+        let high = seal.counter();
+        assert_eq!(
+            open.open_tcp(&forged_tcp_wire(high + 5000, &key)),
+            Err(CryptoError::Tamper)
+        );
+        let good2 = seal.seal_tcp(b"valid2");
+        assert_eq!(
+            open.open_tcp(&good2).expect("after jump forgery"),
+            b"valid2".to_vec()
+        );
+    }
+
+    #[test]
+    fn tamper_high_counter_does_not_poison_state_udp() {
+        let key = [11u8; 32];
+        let mut seal = Sealer::new(&key);
+        let mut open = Opener::new(&key);
+        let mut header = [0u8; 9];
+        header[0] = 2;
+        let good0 = seal.seal_udp(&header, b"v0");
+        let _ = open.open_udp(&good0).expect("first");
+
+        assert_eq!(
+            open.open_udp(&forged_udp_wire(u64::MAX, &key)),
+            Err(CryptoError::Tamper)
+        );
+        header[1..9].copy_from_slice(&seal.counter().to_be_bytes());
+        let good1 = seal.seal_udp(&header, b"v1");
+        assert_eq!(
+            open.open_udp(&good1).expect("after forgery"),
+            b"v1".to_vec()
+        );
+    }
+
+    #[test]
+    fn out_of_order_within_window() {
+        let key = [12u8; 32];
+        let mut seal = Sealer::new(&key);
+        let mut open = Opener::new(&key);
+        let mut wires = Vec::new();
+        for _ in 0..1025 {
+            wires.push(seal.seal_tcp(b"o"));
+        }
+        let anchor = wires[1024].clone();
+        let _ = open.open_tcp(&anchor).expect("anchor");
+
+        for behind in [64u64, 128, 512, 1023] {
+            let idx = 1024usize - behind as usize;
+            open.open_tcp(&wires[idx])
+                .unwrap_or_else(|e| panic!("behind={behind}: {e:?}"));
+        }
+        assert_eq!(open.open_tcp(&wires[0]), Err(CryptoError::OldCounter));
+
+        for behind in [128u64, 512] {
+            let idx = 1024usize - behind as usize;
+            assert_eq!(open.open_tcp(&wires[idx]), Err(CryptoError::Replay));
+        }
+    }
+
+    #[test]
+    fn counter_jumps_shift_bitmap() {
+        let key = [13u8; 32];
+        let mut seal = Sealer::new(&key);
+        let mut open = Opener::new(&key);
+        let w0 = seal.seal_tcp(b"j0");
+        let _ = open.open_tcp(&w0).expect("w0");
+        let mut high = 0u64;
+
+        for shift in [64u64, 128, 512, 1023, 1024] {
+            let target = high + shift;
+            while seal.counter() < target {
+                let _ = seal.seal_tcp(b"p");
+            }
+            let w = seal.seal_tcp(b"jump");
+            open.open_tcp(&w)
+                .unwrap_or_else(|e| panic!("shift={shift}: {e:?}"));
+            high = target;
+        }
     }
 }
