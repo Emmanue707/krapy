@@ -3,6 +3,7 @@ package com.waghitech.krapy
 import android.os.Looper
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
@@ -96,7 +97,7 @@ class Link(
             val hello = Wire.encodeHello(Wire.hexToBytes(phoneIdHex), nonceP, phoneName)
             out.write(Wire.encodeTcpFrame(hello))
             out.flush()
-            if (inp.read(tcpLenBuf) != 2) {
+            if (!readExact(inp, tcpLenBuf, 2)) {
                 socket.close()
                 lastError = "desktop closed the connection before answering"
                 return false
@@ -239,17 +240,17 @@ class Link(
         val seal = udpSeal ?: return
         val dg = udp ?: return
         val bodyLen = 18 + len
-        val body = udpPlainBuf
-        body[0] = Wire.DG_VIDEO.toByte()
-        putU32(body, 1, frameId)
-        putU16(body, 5, idx)
-        putU16(body, 7, count)
-        body[9] = flags.toByte()
-        putU64(body, 10, captureUs)
-        System.arraycopy(data, off, body, 18, len)
-        val header = udpWireBuf
-        header[0] = body[0]
         synchronized(udpSendLock) {
+            val body = udpPlainBuf
+            body[0] = Wire.DG_VIDEO.toByte()
+            putU32(body, 1, frameId)
+            putU16(body, 5, idx)
+            putU16(body, 7, count)
+            body[9] = flags.toByte()
+            putU64(body, 10, captureUs)
+            System.arraycopy(data, off, body, 18, len)
+            val header = udpWireBuf
+            header[0] = body[0]
             val plainLen = bodyLen - 1
             val plain = if (plainLen <= udpPlainTail.size) {
                 System.arraycopy(body, 1, udpPlainTail, 0, plainLen)
@@ -392,7 +393,7 @@ class Link(
         val lenBuf = ByteArray(2)
         while (!transportStop.get() && !halt.get()) {
             try {
-                if (inp.read(lenBuf) != 2) break
+                if (!readExact(inp, lenBuf, 2)) break
                 val flen = Wire.readTcpFrameLength(lenBuf)
                 if (flen < 0) break
                 val wire = ByteArray(flen)
@@ -472,6 +473,16 @@ class Link(
             } catch (_: Exception) {
             }
         }
+    }
+
+    private fun readExact(inp: InputStream, buf: ByteArray, len: Int): Boolean {
+        var got = 0
+        while (got < len) {
+            val n = inp.read(buf, got, len - got)
+            if (n < 0) return false
+            got += n
+        }
+        return true
     }
 
     private fun putU16(buf: ByteArray, off: Int, v: Int) {

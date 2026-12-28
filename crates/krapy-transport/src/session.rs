@@ -221,7 +221,7 @@ impl Listener {
         stream.set_write_timeout(Some(HANDSHAKE_TIMEOUT))?;
 
         let hello = read_plain_hello(&mut stream)?;
-        let s = resolve_secret(&hello.phone_id, mode)?;
+        let s = resolve_secret(hello.phone_id, &mode)?;
         let mut nonce_d = [0u8; 16];
         rand::Rng::fill(&mut rand::rng(), &mut nonce_d);
         let welcome = wire::Welcome {
@@ -231,9 +231,12 @@ impl Listener {
         write_tcp_plain(&mut stream, &encode_welcome(&welcome))?;
 
         let keys = SessionKeys::derive(&s, &hello.nonce_p, &nonce_d);
-        let start_pt = read_sealed_start(&mut stream, &keys)?;
+        let (start_pt, tcp_opener) = read_sealed_start(&mut stream, &keys)?;
         if !matches!(start_pt, Control::Start { .. }) {
             return Err(SessionError::BadFirstMessage);
+        }
+        if let AcceptMode::Pair { on_paired, .. } = mode {
+            on_paired(hello.phone_id, s);
         }
 
         let udp = self.udp.try_clone()?;
@@ -272,7 +275,6 @@ impl Listener {
             thread::spawn(move || {
                 tcp_loop(
                     stream,
-                    keys.tcp_p2d,
                     keys.tcp_d2p,
                     control_in,
                     auto_rx,
@@ -283,6 +285,7 @@ impl Listener {
                     paused,
                     stop,
                     end,
+                    tcp_opener,
                 )
             })
         };
@@ -342,14 +345,10 @@ impl Listener {
     }
 }
 
-fn resolve_secret(phone_id: &[u8; 8], mode: AcceptMode<'_>) -> Result<[u8; 32], SessionError> {
+fn resolve_secret(phone_id: [u8; 8], mode: &AcceptMode<'_>) -> Result<[u8; 32], SessionError> {
     match mode {
-        AcceptMode::Pair { k, on_paired } => {
-            let s = pair_secret(&k);
-            on_paired(*phone_id, s);
-            Ok(s)
-        }
-        AcceptMode::Known { lookup } => lookup(*phone_id).ok_or(SessionError::UnknownPhone),
+        AcceptMode::Pair { k, .. } => Ok(pair_secret(k)),
+        AcceptMode::Known { lookup } => lookup(phone_id).ok_or(SessionError::UnknownPhone),
     }
 }
 
@@ -369,7 +368,10 @@ fn write_tcp_plain(stream: &mut TcpStream, body: &[u8]) -> Result<(), SessionErr
     Ok(())
 }
 
-fn read_sealed_start(stream: &mut TcpStream, keys: &SessionKeys) -> Result<Control, SessionError> {
+fn read_sealed_start(
+    stream: &mut TcpStream,
+    keys: &SessionKeys,
+) -> Result<(Control, Opener), SessionError> {
     let mut len_buf = [0u8; 2];
     stream.read_exact(&mut len_buf)?;
     let len = u16::from_be_bytes(len_buf) as usize;
@@ -377,7 +379,8 @@ fn read_sealed_start(stream: &mut TcpStream, keys: &SessionKeys) -> Result<Contr
     stream.read_exact(&mut wire)?;
     let mut opener = Opener::new(&keys.tcp_p2d);
     let pt = opener.open_tcp(&wire).map_err(SessionError::Crypto)?;
-    decode_control(&pt).map_err(SessionError::Wire)
+    let ctrl = decode_control(&pt).map_err(SessionError::Wire)?;
+    Ok((ctrl, opener))
 }
 
 struct TcpVideo {
@@ -433,7 +436,6 @@ impl TcpVideo {
 #[allow(clippy::too_many_arguments)]
 fn tcp_loop(
     mut stream: TcpStream,
-    read_key: [u8; 32],
     write_key: [u8; 32],
     user_in: Receiver<Control>,
     auto_in: Receiver<Control>,
@@ -444,6 +446,7 @@ fn tcp_loop(
     paused: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     end: Arc<AtomicU8>,
+    mut opener: Opener,
 ) {
     let writer = match stream.try_clone() {
         Ok(w) => Arc::new(Mutex::new((w, Sealer::new(&write_key)))),
@@ -468,7 +471,6 @@ fn tcp_loop(
         });
     }
 
-    let mut opener = Opener::new(&read_key);
     let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
     let mut pending = Vec::with_capacity(64 * 1024);
     let mut buf = vec![0u8; 64 * 1024];
@@ -955,5 +957,61 @@ mod tests {
         header[1..9].copy_from_slice(&sealer.counter().to_be_bytes());
         let wire = sealer.seal_udp(&header, &body[1..]);
         udp.send_to(&wire, dest).expect("s");
+    }
+
+    #[test]
+    fn pair_mode_invalid_start_does_not_on_paired() {
+        let port = pick_port();
+        let desktop_id = [0xca, 0xfe, 0, 0, 0, 0, 0, 2];
+        let listener = Listener::bind(port, desktop_id).expect("bind");
+        let phone_id = [2u8; 8];
+        let k = [8u8; 32];
+        let paired = Arc::new(Mutex::new(false));
+        let paired_c = Arc::clone(&paired);
+        let accept_h = thread::spawn(move || {
+            let mut cb = |_: [u8; 8], _: [u8; 32]| {
+                *paired_c.lock().expect("l") = true;
+            };
+            listener.accept(AcceptMode::Pair {
+                k,
+                on_paired: &mut cb,
+            })
+        });
+        thread::sleep(Duration::from_millis(30));
+        let dest = format!("127.0.0.1:{port}");
+        let mut tcp = TcpStream::connect(&dest).expect("tcp");
+        let mut nonce_p = [0u8; 16];
+        rand::Rng::fill(&mut rand::rng(), &mut nonce_p);
+        let hello = Hello {
+            phone_id,
+            nonce_p,
+            name: "evil".into(),
+        };
+        tcp.write_all(&encode_tcp_frame(&encode_hello(&hello).expect("h")))
+            .expect("hello");
+        let mut len = [0u8; 2];
+        tcp.read_exact(&mut len).expect("rl");
+        let l = u16::from_be_bytes(len) as usize;
+        let mut body = vec![0u8; l];
+        tcp.read_exact(&mut body).expect("rb");
+        let welcome = wire::decode_welcome(&body).expect("w");
+        let s = pair_secret(&k);
+        let _keys = SessionKeys::derive(&s, &nonce_p, &welcome.nonce_d);
+        let start = encode_control(&Control::Start {
+            width: 1,
+            height: 1,
+            fps: 1,
+            bitrate: 1,
+            codec: 1,
+        })
+        .expect("st");
+        let wrong_key = [0x99u8; 32];
+        let mut tseal = Sealer::new(&wrong_key);
+        tcp.write_all(&encode_tcp_frame(&tseal.seal_tcp(&start)))
+            .expect("bad start");
+
+        let acc = accept_h.join().expect("j");
+        assert!(acc.is_err());
+        assert!(!*paired.lock().expect("p"));
     }
 }

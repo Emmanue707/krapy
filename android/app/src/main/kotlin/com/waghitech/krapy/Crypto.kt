@@ -6,7 +6,8 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-private const val REPLAY_WINDOW = 1024L
+private const val REPLAY_WINDOW = 1024uL
+private const val SEEN_WORDS = 16
 
 enum class CryptoError {
     Tamper,
@@ -77,43 +78,90 @@ class Sealer(key: ByteArray) {
 
 class Opener(key: ByteArray) {
     private val secret = SecretKeySpec(key, "ChaCha20")
-    private var highest: Long? = null
-    private var seen: ULong = 0u
+    private var highest: ULong? = null
+    private val seen = LongArray(SEEN_WORDS)
 
-    private fun nonce(counter: Long): ByteArray {
+    private fun nonce(counter: ULong): ByteArray {
         val n = ByteArray(12)
-        ByteBuffer.wrap(n).order(ByteOrder.BIG_ENDIAN).putInt(0).putLong(counter)
+        ByteBuffer.wrap(n).order(ByteOrder.BIG_ENDIAN).putInt(0).putLong(counter.toLong())
         return n
     }
 
-    private fun checkReplay(counter: Long): CryptoError? {
-        val high = highest
-        if (high == null) {
-            highest = counter
-            seen = 1u
-            return null
+    private fun bitmapTest(behind: ULong): Boolean {
+        val w = (behind / 64u).toInt()
+        val b = (behind % 64u).toInt()
+        return (seen[w] ushr b) and 1L != 0L
+    }
+
+    private fun bitmapSet(behind: ULong) {
+        val w = (behind / 64u).toInt()
+        val b = (behind % 64u).toInt()
+        seen[w] = seen[w] or (1L shl b)
+    }
+
+    private fun bitmapShiftLeft(shift: ULong) {
+        if (shift >= REPLAY_WINDOW) {
+            seen.fill(0L)
+            return
         }
-        if (counter > high) {
-            val shift = counter - high
-            seen = if (shift >= REPLAY_WINDOW) {
-                1u
-            } else {
-                (seen shl shift.toInt()) or 1u
+        val s = shift.toInt()
+        val wordOff = s / 64
+        val bitOff = s % 64
+        val old = seen.copyOf()
+        seen.fill(0L)
+        if (bitOff == 0) {
+            for (i in wordOff until SEEN_WORDS) {
+                seen[i] = old[i - wordOff]
             }
-            highest = counter
-            return null
+        } else {
+            val carry = 64 - bitOff
+            for (i in wordOff until SEEN_WORDS) {
+                var v = old[i - wordOff] shl bitOff
+                if (i > wordOff) {
+                    v = v or (old[i - wordOff - 1] ushr carry)
+                }
+                seen[i] = v
+            }
         }
+    }
+
+    private fun checkReplay(counter: ULong): CryptoError? {
+        val high = highest ?: return null
+        if (counter > high) return null
         val behind = high - counter
         if (behind >= REPLAY_WINDOW) return CryptoError.OldCounter
-        val bit = 1uL shl behind.toInt()
-        if (seen and bit != 0uL) return CryptoError.Replay
-        seen = seen or bit
+        if (bitmapTest(behind)) return CryptoError.Replay
         return null
+    }
+
+    private fun recordReplay(counter: ULong) {
+        when (val high = highest) {
+            null -> {
+                highest = counter
+                bitmapSet(0u)
+            }
+            else -> when {
+                counter > high -> {
+                    val shift = counter - high
+                    if (shift >= REPLAY_WINDOW) {
+                        seen.fill(0L)
+                    } else {
+                        bitmapShiftLeft(shift)
+                    }
+                    bitmapSet(0u)
+                    highest = counter
+                }
+                else -> {
+                    val behind = high - counter
+                    bitmapSet(behind)
+                }
+            }
+        }
     }
 
     fun openTcp(wire: ByteArray): ByteArray {
         if (wire.size < 24) throw CryptoException(CryptoError.Tamper)
-        val counter = ByteBuffer.wrap(wire, 0, 8).order(ByteOrder.BIG_ENDIAN).long
+        val counter = ByteBuffer.wrap(wire, 0, 8).order(ByteOrder.BIG_ENDIAN).long.toULong()
         checkReplay(counter)?.let { throw CryptoException(it) }
         val counterBytes = wire.copyOfRange(0, 8)
         val ctTag = wire.copyOfRange(8, wire.size)
@@ -121,7 +169,9 @@ class Opener(key: ByteArray) {
         cipher.init(Cipher.DECRYPT_MODE, secret, IvParameterSpec(nonce(counter)))
         cipher.updateAAD(counterBytes)
         return try {
-            cipher.doFinal(ctTag)
+            val pt = cipher.doFinal(ctTag)
+            recordReplay(counter)
+            pt
         } catch (_: Exception) {
             throw CryptoException(CryptoError.Tamper)
         }
@@ -129,7 +179,7 @@ class Opener(key: ByteArray) {
 
     fun openUdp(wire: ByteArray): ByteArray {
         if (wire.size < 25) throw CryptoException(CryptoError.Tamper)
-        val counter = ByteBuffer.wrap(wire, 1, 8).order(ByteOrder.BIG_ENDIAN).long
+        val counter = ByteBuffer.wrap(wire, 1, 8).order(ByteOrder.BIG_ENDIAN).long.toULong()
         checkReplay(counter)?.let { throw CryptoException(it) }
         val aad = wire.copyOfRange(0, 9)
         val ctTag = wire.copyOfRange(9, wire.size)
@@ -137,7 +187,9 @@ class Opener(key: ByteArray) {
         cipher.init(Cipher.DECRYPT_MODE, secret, IvParameterSpec(nonce(counter)))
         cipher.updateAAD(aad)
         return try {
-            cipher.doFinal(ctTag)
+            val pt = cipher.doFinal(ctTag)
+            recordReplay(counter)
+            pt
         } catch (_: Exception) {
             throw CryptoException(CryptoError.Tamper)
         }

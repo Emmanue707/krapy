@@ -15,11 +15,14 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
+import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
 import android.media.Image
 import android.media.ImageReader
 import android.os.Build
@@ -42,6 +45,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.util.concurrent.Executor
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -342,24 +346,65 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         try {
             mgr.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
-                    device = camera
-                    val preview = Surface(texture.surfaceTexture).also { previewSurface = it }
-                    val targets = listOf(preview, reader!!.surface)
-                    camera.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
-                        override fun onConfigured(s: CameraCaptureSession) {
-                            session = s
-                            val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                                addTarget(preview)
-                                addTarget(reader!!.surface)
-                                set(CaptureRequest.CONTROL_AF_MODE, afMode)
-                            }.build()
-                            s.setRepeatingRequest(req, null, camHandler)
-                        }
-                        override fun onConfigureFailed(s: CameraCaptureSession) {
-                            Toast.makeText(this@ScanActivity, getString(R.string.scan_config_failed), Toast.LENGTH_SHORT).show()
-                            finish()
-                        }
-                    }, camHandler)
+                    if (done) {
+                        camera.close()
+                        return
+                    }
+                    val st = texture.surfaceTexture
+                    val r = reader
+                    if (st == null || r == null) {
+                        camera.close()
+                        return
+                    }
+                    try {
+                        device = camera
+                        val preview = Surface(st).also { previewSurface = it }
+                        val targets = listOf(preview, r.surface)
+                        val executor = Executor { task -> camHandler?.post(task) }
+                        val sessionConfig = SessionConfiguration(
+                            SessionConfiguration.SESSION_REGULAR,
+                            targets.map { OutputConfiguration(it) },
+                            executor,
+                            object : CameraCaptureSession.StateCallback() {
+                                override fun onConfigured(s: CameraCaptureSession) {
+                                    if (done) {
+                                        s.close()
+                                        return
+                                    }
+                                    val rd = reader ?: return
+                                    try {
+                                        session = s
+                                        val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                                            addTarget(preview)
+                                            addTarget(rd.surface)
+                                            set(CaptureRequest.CONTROL_AF_MODE, afMode)
+                                        }.build()
+                                        s.setRepeatingRequest(req, null, camHandler)
+                                    } catch (_: CameraAccessException) {
+                                    } catch (_: IllegalStateException) {
+                                    }
+                                }
+
+                                override fun onConfigureFailed(s: CameraCaptureSession) {
+                                    mainHandler.post {
+                                        Toast.makeText(
+                                            this@ScanActivity,
+                                            getString(R.string.scan_config_failed),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                        finish()
+                                    }
+                                }
+                            },
+                        )
+                        camera.createCaptureSession(sessionConfig)
+                    } catch (_: CameraAccessException) {
+                        camera.close()
+                        device = null
+                    } catch (_: IllegalStateException) {
+                        camera.close()
+                        device = null
+                    }
                 }
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close()
@@ -368,7 +413,9 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
                 override fun onError(camera: CameraDevice, error: Int) {
                     camera.close()
                     device = null
-                    if (!done) finish()
+                    if (!done) {
+                        mainHandler.post { finish() }
+                    }
                 }
             }, camHandler)
         } catch (_: SecurityException) {
